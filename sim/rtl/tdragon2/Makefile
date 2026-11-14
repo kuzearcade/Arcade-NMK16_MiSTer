@@ -11,6 +11,7 @@ NMK_IRQ_DIR := ../../../rtl/nmk_irq
 NMK112_DIR := ../../../rtl/nmk112
 BJTWIN_DIR := ../../../rtl/bjtwin
 MACROSS2_DIR := ../../../rtl/macross2
+RTL_DIR := ../../../rtl
 CORE_DIR := ../../../rtl/tdragon2
 ROMS_DIR := ../../../mame_roms
 TOOLS_DIR := ../../../tools
@@ -72,6 +73,7 @@ $(OBJ_DIR)/V$(TOP): $(SOURCES) tb_tdragon2.cpp $(FX68K_DIR)/fx68k.sv \
 	roms/tdragon2_vtiming.hex roms/tdragon2_fgtile.hex roms/tdragon2_bgtile.hex roms/tdragon2_sprites.hex
 	verilator --cc --exe --build -Wall -Wno-fatal -Wno-BLKANDNBLK -Wno-UNOPTFLAT --top-module $(TOP) $(EXTRA_VFLAGS) \
 		-y $(FX68K_DIR) -y $(JT12_DIR)/hdl -y $(JT12_DIR)/jt49/hdl -y $(JT6295_DIR)/hdl \
+		-y $(RTL_DIR) -y $(RTL_DIR)/savestate -y $(RTL_DIR)/nmk214 -y $(RTL_DIR)/nmk112 -y $(RTL_DIR)/tlcs90 \
 		-GSIM_DSW=1 \
 		-GROM_FILE=\"roms/tdragon2_maincpu.hex\" \
 		-GAUDIOCPU_FILE=\"roms/tdragon2_audiocpu.hex\" \

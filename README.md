@@ -49,7 +49,9 @@ All four fit the DE10-Nano's Cyclone V `5CSEBA6U23I7` (41,910 ALMs,
 553 M10K) with timing met, as built on 2026-10-07
 (`Arcade-NMK16_*_20261007.rbf`; Macross2, Raphero and Gunnail rebuilt
 on 2026-10-27 as `*_20261027.rbf` for the upstream jt12 bump, Afega
-on 2026-10-28 as `*_20261028.rbf` for the upstream jt51 bump, Raphero
+on 2026-10-28 as `*_20261028.rbf` for the upstream jt51 bump, Macross2
+again on 2026-11-13 as `*_20261113.rbf` for the 6 MHz Z80 and the BG
+page from the tilebank register, Raphero
 at seed 11 since 2026-10-26, where 23 missed by 0.01 ns; the CRT Adjust chain
 and its 96 / 112 MHz video clocks added about 1,500 ALMs and 40–60 M10K
 per core over the day before; the savestate engine, the two CPU park
@@ -61,7 +63,7 @@ seed 11, where seeds 1, 3, 5 and 7 all missed by 0.05–0.5 ns on the
 
 | Core | ALMs | M10K | Worst slack |
 |---|---|---|---|
-| `NMK16_Macross2` | 21,637 (52%) | 534 / 553 | +0.134 ns |
+| `NMK16_Macross2` | 21,597 (52%) | 534 / 553 | +0.254 ns |
 | `NMK16_Gunnail` | 31,676 (76%) | 525 / 553 | +0.174 ns |
 | `NMK16_Raphero` | 25,605 (61%) | 520 / 553 | +0.242 ns |
 | `NMK16_Afega` | 23,460 (56%) | 468 / 553 | +0.217 ns |

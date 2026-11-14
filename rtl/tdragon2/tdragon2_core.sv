@@ -649,8 +649,14 @@ module tdragon2_core #(
 	wire ce_pix = (pix_div == 3'd4);
 	always @(posedge clk_sys) pix_div <= reset ? 3'd0 : (ce_pix ? 3'd0 : pix_div + 3'd1);
 
-	// Z80: 4 MHz (clk_sys/10); powerins XTAL(12 MHz)/2 = 6 MHz via a 3/20
-	// accumulator (T80s only needs a CEN pulse, not an even spacing).
+	// Z80: XTAL(12 MHz)/2 = 6 MHz via a 3/20 accumulator (T80s only needs a
+	// CEN pulse, not an even spacing) on the genuine TD2/Macross II board as
+	// well as powerins. MAME has 4 MHz with a "?" (nmk16.cpp macross2()), but
+	// the TD2 schematic clocks the Z80 (U52 pin 6, SND.CLOCK) from U67A's
+	// 12 MHz/2 output through U49C -- the same 6 MHz node U48A/U48B divide by
+	// 4 for the YM2203's known 1.5 MHz -- and the part is a Z8400B (6 MHz).
+	// tdragon3h (Conny bootleg, own PCB, unverified) stays at 4 MHz
+	// (clk_sys/10).
 	reg [3:0] z80_div = 4'd0;
 	always @(posedge clk_sys) z80_div <= (z80_div == 4'd9) ? 4'd0 : z80_div + 4'd1;
 	reg [4:0] z80_acc = 5'd0;
@@ -664,7 +670,7 @@ module tdragon2_core #(
 			z80_acc_cen <= 1'b0;
 		end
 	end
-	wire z80_cen = game_powerins ? z80_acc_cen : (z80_div == 4'd9);
+	wire z80_cen = game_tdragon3h ? (z80_div == 4'd9) : z80_acc_cen;
 
 	reg [6:0] ym_cen_cnt = 7'd0;
 	reg       ym_cen = 1'b0;
@@ -1760,6 +1766,7 @@ module tdragon2_core #(
 	wire [15:0] bg_yscroll = {scroll_reg[2], scroll_reg[3]};
 
 	reg [1:0] tilerambank_reg;
+	wire tilerambank_from_tilebank = ~game_powerins & ~game_tdragon3h; // TD2/Macross II board (see the tilebank write below)
 	wire sel_scroll_off0 = sel_scroll & (scroll_word_idx == 2'd0);
 
 	integer si;
@@ -1780,10 +1787,21 @@ module tdragon2_core #(
 			endcase
 		end else if (cpu_write) begin
 			if (sel_flip & ~LDSn)     flip_screen_reg <= oEdb[7:0];
-			if (sel_tilebank & ~LDSn) bgbank_reg      <= oEdb[7:0];
+			if (sel_tilebank & ~LDSn) begin
+				bgbank_reg <= oEdb[7:0];
+				// BG RAM display page: the TD2 schematic's U5 (74LS174, clocked
+				// by NMK005's BACKBANK.MUX = this register) latches D0-D1 to the
+				// BG ROM bank (BACK.ROM.A18/A19) and D2-D3 to BACK.A13/A14.MUX,
+				// which U4 (74LS157) puts on BG RAM A13/A14 during display. The
+				// games agree: their scroll-update routine writes
+				// tilebank = bank | (scrollXhi & 0x30) >> 2 (tdragon2 $6B5A,
+				// macross2 $6588). MAME takes the page from scroll X hi [5:4]
+				// instead (scroll_w); both agree whenever the game writes both.
+				if (tilerambank_from_tilebank) tilerambank_reg <= oEdb[3:2];
+			end
 			if (sel_scroll & ~LDSn) begin
 				scroll_reg[scroll_word_idx] <= oEdb[7:0];
-				if (sel_scroll_off0 & ~game_powerins) tilerambank_reg <= oEdb[5:4]; // powerins: plain scroll_w<0>, one 8192-word VRAM, no bank
+				if (sel_scroll_off0 & ~game_powerins & ~tilerambank_from_tilebank) tilerambank_reg <= oEdb[5:4]; // powerins: plain scroll_w<0>, one 8192-word VRAM, no bank; tdragon3h: MAME's scroll_w (own PCB, unverified)
 			end
 			if (sel_sndreset)         z80_reset_n_reg <= (oEdb != 16'h0000);
 		end
