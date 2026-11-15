@@ -896,7 +896,7 @@ module gunnail_core #(
 			decode[S_AUNK]     = io && (r == 4'h9) && ((m == M_AFEGA) || (m == M_FIREHAWK));            // afega_unknown_r: 0x0100 ("fixes the text in Service Mode")
 			decode[S_FLIP]     = io && (r == 4'hA) && (m != M_THARRIER) && (m != M_AFEGA) && (m != M_FIREHAWK);
 			decode[S_NMI]      = io && (r == 4'hB) && (m != M_AFEGA) && (m != M_FIREHAWK);
-			decode[S_TILEBANK] = io && (r == 4'hC) && (m != M_MUSTANG) && (m != M_BIOSHIP) && (m != M_STRAHL) && (m != M_THARRIER) && (m != M_BJTWIN) && (m != M_AFEGA) && (m != M_FIREHAWK) && (m != M_MANYBLOC);
+			decode[S_TILEBANK] = io && (r == 4'hC) && (m != M_BIOSHIP) && (m != M_STRAHL) && (m != M_THARRIER) && (m != M_BJTWIN) && (m != M_AFEGA) && (m != M_FIREHAWK) && (m != M_MANYBLOC);
 			decode[S_NMK004_W] = io && (r == 4'hF);                                                     // tharrier: soundlatch write
 			case (m)
 				M_ACROBATM: begin
@@ -1002,13 +1002,14 @@ module gunnail_core #(
 				end
 				default: begin // M_MACROSS, M_MUSTANG, M_BIOSHIP, M_VANDYKE
 					decode[S_PALETTE] = (a >= 24'h088000) && (a <= 24'h0887FF);
-					decode[S_SCROLLA] = (m == M_MUSTANG) ? (a[23:1] == 23'h046000) :                // mustang_scroll_w, one word
+					decode[S_SCROLLA] = (m == M_MUSTANG) ? (a[23:14] == 10'h023) :                  // mustang_scroll_w: the board decodes all of 0x08C000-0x08FFFF (no A1-A13)
 					                    (m == M_BIOSHIP) ? ((a >= 24'h08C010) && (a <= 24'h08C017)) : // scroll_w<0> (the ROM tilemap)
 					                                       ((a >= 24'h08C000) && (a <= 24'h08C007));  // scroll_w<0> / vandyke_scroll_w
 					decode[S_SCROLLB] = (m == M_BIOSHIP) && (a >= 24'h08C000) && (a <= 24'h08C007);  // scroll_w<1> (the VRAM layer)
 					decode[S_BGVRAM]  = (a >= 24'h090000) && (a <= 24'h093FFF);
 					decode[S_BGVRAM2] = (m == M_VANDYKE) && (a >= 24'h094000) && (a <= 24'h097FFF);  // "what is this?" RAM
-					decode[S_TXVRAM]  = (m == M_VANDYKE) ? ((a >= 24'h09D000) && (a <= 24'h09D7FF))
+					decode[S_TXVRAM]  = (m == M_VANDYKE) ? ((a >= 24'h09D000) && (a <= 24'h09D7FF)) :
+					                    (m == M_MUSTANG) ? (a[23:14] == 10'h027)                      // mustang: 2x 6116 = 4 KB (A10 = CPU A11), mirrored to 0x09FFFF
 					                                     : ((a >= 24'h09C000) && (a <= 24'h09C7FF));
 					decode[S_MAINRAM] = (a >= 24'h0F0000) && (a <= 24'h0FFFFF);
 					decode[S_BG0BANK] = (m == M_BIOSHIP) && (a[23:1] == 23'h042000);                  // bioship_bank_w, 0x084001
@@ -1956,8 +1957,18 @@ module gunnail_core #(
 	//     the LOW byte of words 0x...0/2/4/6; bioship on the HIGH byte —
 	//     umask16(0xff00)): bytes [Xhi, Xlo, Yhi, Ylo]
 	//   vandyke_scroll_w: four words, x = v0*256 + (v1>>8), y = v2*256 + (v3>>8)
-	//   mustang_scroll_w: one word, data[15:8] selects: 0 = x high byte,
-	//     1 = x low byte, 2/3 = ignored; no y scroll
+	//   mustang_scroll_w: one word anywhere in 0x08C000-0x08FFFF; the
+	//     board (Hammy's UPL 90058 schematic) latches only D8-D9 as the
+	//     index: 0 = x bits 11:8 (a 74LS174 keeps D0-D3: x is 12 bits,
+	//     the 4096-pixel BG), 1 = x bits 7:0, 3 = y scroll (8 bits, into
+	//     the vertical adders), 2 = bit 0 is y bit 8 only through JP-A12,
+	//     whose standard setting is GND -- ignored here. MAME decodes
+	//     data[15:8] == 0/1 and has no y.
+	//   mustangb3 (Lettering bootleg): one write per frame of
+	//     0x9000 | x (move.w $f90f2,d0 / ori.w #$9000,d0 at 0x62A-0x642,
+	//     the variable the original splits into the index-0/1 pair):
+	//     data[15:12] == 9 loads x[11:0] in one go. Inferred from the
+	//     code -- no schematic of this board; MAME drops these writes.
 	// The protection MCU's byte writes reach scroll_w<0> too (odd
 	// addresses on the low-byte boards).
 	// ------------------------------------------------------------------
@@ -1965,6 +1976,7 @@ module gunnail_core #(
 	reg [7:0]  scr_b [0:3];
 	reg [15:0] vsc   [0:3];
 	reg [15:0] must_x;
+	reg [7:0]  must_y;
 	wire [1:0] scr_idx = byte_addr[2:1];
 	// vandykeb_scroll_w: word offsets 0,1,5,6 of 0x080010 -> m_vscroll[3],[2],[1],[0]
 	wire [1:0] vsc_idx = g_vandykeb ? (byte_addr[4:1] == 4'h8 ? 2'd3 : byte_addr[4:1] == 4'h9 ? 2'd2 : byte_addr[4:1] == 4'hD ? 2'd1 : 2'd0) : scr_idx;
@@ -1974,6 +1986,7 @@ module gunnail_core #(
 		if (reset) begin
 			for (si = 0; si < 4; si = si + 1) begin scr_a[si] <= 8'h00; scr_b[si] <= 8'h00; vsc[si] <= 16'h0000; end
 			must_x <= 16'h0000;
+			must_y <= 8'h00;
 		end else if (ss_misc_w) begin
 			case (ss_mi)
 				7'd2: {scr_a[0], scr_a[1]} <= ss_wdata;
@@ -1985,6 +1998,7 @@ module gunnail_core #(
 				7'd8: vsc[2] <= ss_wdata;
 				7'd9: vsc[3] <= ss_wdata;
 				7'd10: must_x <= ss_wdata;
+				7'd38: must_y <= ss_wdata[7:0];
 				default: ;
 			endcase
 		end else begin
@@ -1994,11 +2008,14 @@ module gunnail_core #(
 				if (g_vandyke | g_vandykeb) begin
 					if (~UDSn) vsc[vsc_idx][15:8] <= oEdb[15:8];
 					if (~LDSn) vsc[vsc_idx][7:0]  <= oEdb[7:0];
+				end else if (g_mustangb3 & (oEdb[15:12] == 4'h9)) begin
+					must_x <= {4'h0, oEdb[11:0]};
 				end else if (g_mustang) begin
-					case (oEdb[15:8])
-						8'h00: must_x[15:8] <= oEdb[7:0];
-						8'h01: must_x[7:0]  <= oEdb[7:0];
-						default: ;
+					case (oEdb[9:8])
+						2'd0: must_x[15:8] <= {4'h0, oEdb[3:0]};
+						2'd1: must_x[7:0]  <= oEdb[7:0];
+						2'd3: must_y       <= oEdb[7:0];
+						default: ;   // 2: y bit 8 via JP-A12 (GND standard)
 					endcase
 				end else if (scr_hi_byte) begin
 					if (~UDSn) scr_a[scr_idx] <= oEdb[15:8];
@@ -2053,7 +2070,7 @@ module gunnail_core #(
 	wire [8:0] afega_txx = (afega_vid == 2'd0) ? ascroll[3][8:0] : 9'd0;              // tx scrollx = scroll[1][1] (video_update only)
 	wire [7:0] afega_txy = (afega_vid == 2'd0) ? ascroll[2][7:0] : 8'd0;              // tx scrolly = scroll[1][0]
 	wire [15:0] bga_xscroll = g_afega ? afega_bgx : (g_vandyke | g_vandykeb) ? {vsc[0][7:0], vsc[1][15:8]} : g_mustang ? must_x : (g_tharrier | g_tharrierb) ? th_scroll : g_manybloc ? manybloc_scrollx : {scr_a[0], scr_a[1]};
-	wire [15:0] bga_yscroll = g_afega ? afega_bgy : (g_vandyke | g_vandykeb) ? {vsc[2][7:0], vsc[3][15:8]} : (g_mustang | g_tharrier | g_tharrierb) ? 16'h0000 : g_manybloc ? manybloc_scrolly : {scr_a[2], scr_a[3]};
+	wire [15:0] bga_yscroll = g_afega ? afega_bgy : (g_vandyke | g_vandykeb) ? {vsc[2][7:0], vsc[3][15:8]} : g_mustang ? {8'h00, must_y} : (g_tharrier | g_tharrierb) ? 16'h0000 : g_manybloc ? manybloc_scrolly : {scr_a[2], scr_a[3]};
 	wire [15:0] bgb_xscroll = g_afega_8bpp ? afega_bgx : {scr_b[0], scr_b[1]}; // 8bpp: layer B is layer A's second nibble, same scroll
 	wire [15:0] bgb_yscroll = g_afega_8bpp ? afega_bgy : {scr_b[2], scr_b[3]};
 
@@ -2163,7 +2180,7 @@ module gunnail_core #(
 			else if (sel_flip & cpu_write & ~LDSn)     flip_screen_reg <= oEdb[7:0];
 
 			if (prot_reg_w & prot_sel_tilebank)       bgbank_reg <= prot_wdata;
-			else if (sel_tilebank & cpu_write & ~LDSn) bgbank_reg <= oEdb[7:0];
+			else if (sel_tilebank & cpu_write & ~LDSn) bgbank_reg <= g_mustang ? {7'd0, oEdb[0]} : oEdb[7:0]; // mustang: 0x080018 D0 -> BG ROM A19 (one 74LS74); a 4 Mbit ROM ignores it, cfg_bga_mask wraps it the same way
 
 			if (sel_bg0bank & cpu_write & ~LDSn)       bg0bank_reg <= oEdb[7:0];
 			if (g_bjtwin & sel_scrolla & cpu_write & ~LDSn) tx_scroll_reg <= oEdb[7:0]; // bjtwin_scroll_w: scrolly = -data
@@ -3535,6 +3552,7 @@ module gunnail_core #(
 			7'd31: ss_misc_rd = {mcu_in_latch, 7'd0, mcu_irq_n};
 			7'd32, 7'd33, 7'd34, 7'd35: ss_misc_rd = ss_m68k_rdata;
 			7'd36, 7'd37: ss_misc_rd = ss_z80_rdata;
+			7'd38: ss_misc_rd = {8'h00, must_y};
 			default: ss_misc_rd = 16'h0000;
 		endcase
 	end

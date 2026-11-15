@@ -170,7 +170,7 @@ all: run
 $(OBJ_DIR)/V$(TOP): $(SOURCES) tb_gc.cpp $(FX68K_DIR)/fx68k.sv
 	verilator --cc --exe --build -Wall -Wno-fatal -Wno-BLKANDNBLK -Wno-UNOPTFLAT -Wno-UNUSED -Wno-PINCONNECTEMPTY --top-module $(TOP) $(EXTRA_VFLAGS) \
 		--Mdir $(OBJ_DIR) \
-		-I$(M68705_DIR) -y $(FX68K_DIR) -y $(TLCS90_DIR) -y $(NMK214_DIR) -y $(JT680X_DIR) -y $(JT12_DIR)/hdl -y $(JT12_DIR)/jt49/hdl -y $(JT6295_DIR)/hdl -y $(RTL_DIR)/third_party/jt51/hdl -y $(RTL_DIR)/third_party/jtopl/hdl \
+		-I$(M68705_DIR) -y $(FX68K_DIR) -y $(RTL_DIR)/savestate -y $(TLCS90_DIR) -y $(NMK214_DIR) -y $(JT680X_DIR) -y $(JT12_DIR)/hdl -y $(JT12_DIR)/jt49/hdl -y $(JT6295_DIR)/hdl -y $(RTL_DIR)/third_party/jt51/hdl -y $(RTL_DIR)/third_party/jtopl/hdl \
 		-GSIM_DSW=1 -GROM_FILE=\"$(R)_maincpu.hex\" \
 		-GNMK004_BOOT_FILE=\"../tlcs90/roms/nmk004_boot.hex\" \
 		-GNMK004_EXT_FILE=\"$(EXT)\" \

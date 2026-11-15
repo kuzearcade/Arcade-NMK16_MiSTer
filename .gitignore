@@ -167,3 +167,7 @@ sim/rtl/*/rom_access.bin
 # file names -- written by tools/gen_autofire_mra.py, never committed or
 # deployed by the release scripts. Regenerate it whenever releases/ changes.
 /autofire_releases/
+
+# Local MAME driver patches derived from the core work (applied to the
+# gitignored mame/ reference tree; not part of the core).
+/docs/mame-patches/
