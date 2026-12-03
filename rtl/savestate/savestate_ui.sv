@@ -22,6 +22,7 @@ module savestate_ui (
 	input            done_fail,
 	input      [1:0] fail_code,
 	input            was_load,
+	input      [1:0] done_slot,       // the slot the engine's finished operation used
 	output reg       ss_save,
 	output reg       ss_load,
 	output reg       ss_info_req,
@@ -70,7 +71,9 @@ module savestate_ui (
 		end
 		// results
 		if (done_ok) begin
-			ss_info     <= (was_load ? 8'd10 : 8'd6) + {6'd0, ss_base};
+			// the slot the operation used, not the one selected since (2026-12-02:
+			// changing slot mid-save reported the new slot as saved)
+			ss_info     <= (was_load ? 8'd10 : 8'd6) + {6'd0, done_slot};
 			ss_info_req <= 1'b1;
 		end
 		if (done_fail) begin

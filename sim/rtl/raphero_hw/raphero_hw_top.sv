@@ -98,6 +98,7 @@ module raphero_hw_top #(
 		.ss_addr(ss_addr), .ss_rdata(ss_rdata), .ss_wr(ss_wr), .ss_wdata(ss_wdata),
 		.ss_replay(ss_replay), .ss_replay_done(ss_replay_done),
 		.busy(ss_busy), .done_ok(ss_done_ok), .done_fail(ss_done_fail), .fail_code(ss_fail_code), .was_load(),
+		.hold(1'b0), .done_slot(), .reset_req(),
 		.clk_ddr(clk_sys), .ddr_busy(1'b0), .rot_we(1'b0),
 		.ddr_we(ddr_we), .ddr_rd(ddr_rd), .ddr_addr(ddr_addr), .ddr_din(ddr_din), .ddr_dout(ddr_dout), .ddr_dout_ready(ddr_ready)
 	);

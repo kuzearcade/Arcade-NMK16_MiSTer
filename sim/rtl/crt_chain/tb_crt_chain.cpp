@@ -48,7 +48,10 @@ int main(int argc, char **argv) {
 	const int X0   = mode1 ? 92 : 28;
 	const int AW   = mode1 ? 256 : 384;
 	const int HS0  = mode1 ? 20 : 440, HSW = mode1 ? 24 : 32;
-	const int VT = 278, Y0 = 16, AH = 224, VS0 = 264, VSW = 3;
+	// argv[9] (2026-12-03): lines per frame, 278 / 274 / 262; vsync stays 27
+	// lines above the first active row, as video_retime places it
+	const int VT = argc > 9 ? atoi(argv[9]) : 278;
+	const int Y0 = 16, AH = 224, VS0 = VT - 14, VSW = 3;
 	const int LINE_CLK = HT * DIV;   // 6144
 
 	Vcrt_chain top{&ctx};
@@ -58,6 +61,7 @@ int main(int argc, char **argv) {
 	const int VSIZE_MAX = 7;   // must match the Makefile's -GVSIZE_MAX
 	top.vsize_code = (vstep >= 0) ? vstep : vstep + (2 * VSIZE_MAX + 1);
 	top.vsize_mode = vsmode;
+	top.vtotal = VT;
 	top.eval();
 
 	// write-side raster
@@ -103,11 +107,17 @@ int main(int argc, char **argv) {
 		int vc_n = (hc >= X0 + AW) ? ((vc + 1) % VT) : vc;   // from the active end on: the next row's blanking
 		bool vb_hs = !(vc_n >= Y0 && vc_n < Y0 + AH);
 		unsigned rgb = (hb || vb) ? 0 : (flat ? 0x9A5C33u : (((((hc - X0) * 3 + (vc - Y0) * 7 + frame * 11) & 0xff) * 0x010101u) | 0x808080u));
+		// vs with its edges on the hsync rise (video_retime's vs_al_r, the Off
+		// path's VSync since 2026-12-02)
+		static bool hs_prev = false, vs_al = false;
+		if (hs && !hs_prev) vs_al = vs;
+		hs_prev = hs;
+		top.vs_al_in = vs_al;
 		top.ce_in = ce; top.hb_in = hb; top.vb_in = vb; top.vb_hs_in = vb_hs; top.hs_in = hs; top.vs_in = vs; top.rgb_in = rgb;
 		top.enable = (t > LINE_CLK * 2) ? enable : 0;
 		top.clk = 1; top.eval();
 		clk++;
-		if (t >= LINE_CLK * VT * 2) in_s.push_back({rgb, (unsigned char)ce, (unsigned char)hs, (unsigned char)vs, (unsigned char)hb, (unsigned char)vb});
+		if (t >= LINE_CLK * VT * 2) in_s.push_back({rgb, (unsigned char)ce, (unsigned char)hs, (unsigned char)(enable ? vs : vs_al), (unsigned char)hb, (unsigned char)vb});   // Off hands on vs_al_in
 		if (t >= LINE_CLK * VT * 2) out_s.push_back({(unsigned)top.rgb_out, (unsigned char)top.ce_out, (unsigned char)top.hs_out, (unsigned char)top.vs_out, (unsigned char)top.hb_out, (unsigned char)top.vb_out});
 
 		// ---- measure the output during the last 4 frames ----
@@ -199,7 +209,10 @@ int main(int argc, char **argv) {
 		check(labs(hs_rel_de - HS_REL_NOM) <= hs_tol, "hs rise - de start", hs_rel_de, HS_REL_NOM);
 		// On: the module re-times VSync onto an HSync rise, so the two edges
 		// coincide and this interval count is +-1 ambiguous; Off must be exact.
-		check(labs(vs_line_rel - VS_REL_NOM) <= (enable ? 1 : 0), "vs line - first DE line", vs_line_rel, VS_REL_NOM);
+		// Off (2026-12-02): vs_al_in, whose rise IS an HSync rise, so it counts
+		// one interval later than vs_in's mid-line rise -- exactly, both modes.
+		if (enable) check(labs(vs_line_rel - VS_REL_NOM) <= 1, "vs line - first DE line", vs_line_rel, VS_REL_NOM);
+		else        check(vs_line_rel == VS_REL_NOM + 1, "vs line - first DE line (vs_al)", vs_line_rel, VS_REL_NOM + 1);
 		// stream identity: find the constant lag that makes out == in
 		// (On at zero: content and DE; the syncs carry the constant offset above)
 		long best_lag = -1;

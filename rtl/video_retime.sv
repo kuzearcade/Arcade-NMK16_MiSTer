@@ -23,7 +23,7 @@
 // (> 32 clk_r, i.e. a mode change, a restart or a lost frame) reloads
 // it, so the sync outputs never take a per-frame jitter step.
 //
-// Buffer parity is the line number's LSB on both sides (VTOTAL 278 is
+// Buffer parity is the line number's LSB on both sides (VTOTAL 278 -- and 274 / 262 -- is
 // even, so the parity sequence is consistent across the frame wrap):
 // line L is written into buf[L&1] during write line L and read back
 // during write line L+1, while the writer fills buf[(L+1)&1].
@@ -51,6 +51,10 @@ module video_retime #(
 	// VTOTAL and the line period are unchanged, so only the vertical
 	// active window and the vblank-relative vsync placement move.
 	input         tall240,
+	// (2026-12-03) lines per frame, static per game: 278 on the NMK boards,
+	// 274 / 262 for the 57 Hz Afega and ~60 Hz Power Instinct bootleg sets.
+	// The line period is the same in every case; only the frame is shorter.
+	input  [9:0]  vtotal,
 
 	// read side — the framework's video clock
 	input         clk_r,
@@ -58,6 +62,13 @@ module video_retime #(
 	output reg [23:0] rgb_r,
 	output reg    hs_r,
 	output reg    vs_r,
+	// (2026-12-02) vs_r with its edges moved onto the hsync rise, the way
+	// sys/arcade_video.v aligns a core's VSync. vs_r itself changes at the
+	// start of a line, mid-way between two sync pulses, which put an extra
+	// edge into composite sync once a frame (9/55 us in a 384-px line). The
+	// native (CRT Adjust Off) path uses this one; crt_vsize/crt_adjust keep
+	// vs_r, whose line counting was tuned on it.
+	output reg    vs_al_r = 1'b0,
 	output reg    de_r,
 	// Separate blanks for sys/video_mixer.sv (HQ2X/scandoubler), which
 	// needs the two axes independently -- de_r alone cannot be split.
@@ -93,10 +104,8 @@ module video_retime #(
 	localparam [9:0] R_HW_8 = M0_HW,  R_HW_7 = M1_HW;    // hsync width (4 us)
 	localparam [9:0] AW_8   = M0_AW,  AW_7   = M1_AW;    // active width
 	localparam [4:0] DIV_8  = M0_DIV, DIV_7  = M1_DIV;   // clk_r per pixel (5 bits: may be 16)
-	localparam [9:0] VTOTAL = 10'd278;
 	wire [9:0] v_start = tall240 ? 10'd8   : 10'd16;
 	wire [9:0] v_end   = tall240 ? 10'd248 : 10'd240;   // exclusive: the first vblank line
-	wire [9:0] v_blank = VTOTAL - v_end;                // lines of vblank (30 / 38)
 
 	// ------------------------------------------------------------------
 	// Write side
@@ -121,14 +130,27 @@ module video_retime #(
 
 	reg  [1:0] mode_sync = 2'b00;
 	always @(posedge clk_r) mode_sync <= {mode_sync[0], mode1};
-	wire       m7 = mode_sync[1];
 	// tall240 crossed into clk_r the same way mode1 is (both are static
 	// per session, but the read side must not sample a metastable value).
 	reg  [1:0] tall_sync = 2'b00;
 	always @(posedge clk_r) tall_sync <= {tall_sync[0], tall240};
-	wire [9:0] v_start_r = tall_sync[1] ? 10'd8   : 10'd16;
-	wire [9:0] v_end_r   = tall_sync[1] ? 10'd248 : 10'd240;
-	wire [9:0] v_blank_r = VTOTAL - v_end_r;
+	// vtotal the same way (static: it changes only with the game, across a
+	// reset, and a new frame length re-places the read side below)
+	reg  [9:0] vt_s1 = 10'd278, vt_q = 10'd278;
+	always @(posedge clk_r) begin vt_s1 <= vtotal; vt_q <= vt_s1; end
+	wire [9:0] vt_m1 = vt_q - 10'd1;
+	// MODIFIED (2026-12-02): the geometry the read side runs in changes only
+	// at a frame boundary (or when the read side is placed), never part-way
+	// through a line. The game id -- and with it mode1 -- arrives during the
+	// load; switching from the 512-px to the 384-px line with hcount_r already
+	// past 383 let it run on to 1023 and wrap without stepping vcount_r, so
+	// every later frame read the wrong buffer rows (reproduced with numbered
+	// test rows at 224 and 240 lines). The line wrap below also follows hclk.
+	reg        m7     = 1'b0;
+	reg        tall_r = 1'b0;
+	wire [9:0] v_start_r = tall_r ? 10'd8   : 10'd16;
+	wire [9:0] v_end_r   = tall_r ? 10'd248 : 10'd240;
+	wire [9:0] v_blank_r = vt_q - v_end_r;
 	wire [9:0] r_x0 = m7 ? R_X0_7 : R_X0_8;
 	wire [9:0] r_ht = m7 ? R_HT_7 : R_HT_8;
 	wire [9:0] r_aw = m7 ? AW_7   : AW_8;
@@ -139,7 +161,11 @@ module video_retime #(
 	// (rtl/crt_chain.sv), which shifts sync downstream of this module.
 	wire [9:0] hs_start  = m7 ? R_HS_7 : R_HS_8;
 	wire [9:0] hs_width  = m7 ? R_HW_7 : R_HW_8;
-	wire [9:0] vs_rel    = 10'd24;
+	// 24 lines into the 278-line frame's vblank (row 264); a shorter frame
+	// loses its lines from this front porch, so the back porch -- vsync end
+	// to the first active row -- stays 27 lines (274: row 260, 262: row 248)
+	reg  [9:0] vs_rel    = 10'd24;
+	always @(posedge clk_r) vs_rel <= vt_q - 10'd254;
 
 	// MODIFIED (Arcade-NMK16_MiSTer, NMK-38; Arcade-GingaNin_MiSTer's GN-14): the read
 	// side runs from configuration, not from the first write-side frame. The
@@ -151,7 +177,7 @@ module video_retime #(
 	reg [12:0] hclk = 13'd0;      // clk_r within the line (13 bits: LINE_CLKS may be 6144)
 	reg [4:0]  pix_div = 5'd0;    // clk_r within the pixel (5 bits: DIV may be 16)
 	reg [9:0]  hcount_r = 10'd0;  // pixel within the line
-	reg [9:0]  vcount_r = 10'd0;  // line, 0..277 (one behind the write side)
+	reg [9:0]  vcount_r = 10'd0;  // line, 0..vtotal-1 (one behind the write side)
 
 	wire       pix_tick = (pix_div == r_div - 5'd1);
 	/* verilator lint_off WIDTHTRUNC */
@@ -167,7 +193,7 @@ module video_retime #(
 	wire        r_vact = (vcount_r >= v_start_r) && (vcount_r < v_end_r);
 	wire        r_act  = r_hact && r_vact;
 	// next row's vertical activity, for vb_hs_r (see the port comment)
-	wire [9:0]  vnext_r  = (vcount_r == VTOTAL - 10'd1) ? 10'd0 : vcount_r + 10'd1;
+	wire [9:0]  vnext_r  = (vcount_r >= vt_m1) ? 10'd0 : vcount_r + 10'd1;
 	wire        r_vact_n = (vnext_r >= v_start_r) && (vnext_r < v_end_r);
 	// From the END of the row's active area on, report the next row's
 	// blanking: every sync pulse that lies outside the picture -- the
@@ -183,7 +209,7 @@ module video_retime #(
 	reg  [1:0] stale = 2'd3;
 	always @(posedge clk_r) begin
 		if (frame_edge) stale <= 2'd0;
-		else if (running && pix_tick && hcount_r == r_ht - 10'd1 && vcount_r == VTOTAL - 10'd1 && stale != 2'd3)
+		else if (running && line_end && vcount_r >= vt_m1 && stale != 2'd3)
 			stale <= stale + 2'd1;
 	end
 	// (NMK-40) and from the clock the core's reset (reset_w) is seen: a reset
@@ -214,20 +240,37 @@ module video_retime #(
 	// read and an eighth of a line (less than any core's blanking) behind
 	// it. The sync carries on through the reset and the restart, so a CRT
 	// never re-locks. Any other edge places the read side as before.
-	localparam integer VT_INT   = {22'd0, VTOTAL};
-	localparam integer FR_LEN   = VT_INT * LINE_CLKS;
-	localparam integer FR_NOM_I = (VT_INT - 1) * LINE_CLKS - 1;
-	localparam [20:0]  FR_LAST  = 21'(FR_LEN - 1);
-	localparam [20:0]  FR_NOM   = 21'(FR_NOM_I);
-	localparam [20:0]  FR_REL   = 21'(FR_NOM_I + LINE_CLKS / 4);
-	// the restart window, LINE/8 before FR_NOM to 3/4 of a line after it
-	// (inside the frame: FR_NOM is a line before its end)
-	localparam [20:0]  WIN_A    = 21'(FR_NOM_I - LINE_CLKS / 8);
-	localparam [20:0]  WIN_B    = 21'(FR_NOM_I + (LINE_CLKS * 3) / 4);
+	// (2026-12-03) The frame length follows vtotal: these were constants of
+	// the 278-line frame and are now registers from vt_q (static, so the two
+	// register stages only add latency after a game change, where the new
+	// frame length already re-places the read side). 278 x 7168 < 2^21.
+	localparam [20:0]  LC       = 21'(LINE_CLKS);
+	// The configuration values are the 278-line frame's, so the counters
+	// below start exactly as they did when these were constants.
+	localparam integer FL0 = 278 * LINE_CLKS;
+	localparam integer FN0 = FL0 - LINE_CLKS - 1;
+	reg  [20:0] FR_LEN     = 21'(FL0);
+	reg  [20:0] FR_LAST    = 21'(FL0 - 1);
+	reg  [20:0] FR_NOM     = 21'(FN0);
+	reg  [20:0] FR_REL     = 21'(FN0 + LINE_CLKS / 4);
+	reg  [20:0] WIN_A      = 21'(FN0 - LINE_CLKS / 8);
+	reg  [20:0] WIN_B      = 21'(FN0 + (LINE_CLKS * 3) / 4);
+	reg  [20:0] FR_LEN_M33 = 21'(FL0 - 33);
+	always @(posedge clk_r) begin
+		FR_LEN     <= 21'({11'd0, vt_q} * LC);
+		FR_LAST    <= FR_LEN - 21'd1;
+		FR_NOM     <= FR_LEN - LC - 21'd1;               // (vtotal-1) lines, less a clock
+		FR_REL     <= FR_LEN - LC - 21'd1 + LC / 21'd4;
+		// the restart window, LINE/8 before FR_NOM to 3/4 of a line after it
+		// (inside the frame: FR_NOM is a line before its end)
+		WIN_A      <= FR_LEN - LC - 21'd1 - LC / 21'd8;
+		WIN_B      <= FR_LEN - LC - 21'd1 + (LC * 21'd3) / 21'd4;
+		FR_LEN_M33 <= FR_LEN - 21'd33;
+	end
 	reg  [20:0] fpos = 21'd0;           // (line, hclk) = (0, 0) at configuration, as the counters
 	// rpos: clocks since the position the core's frame is expected at (ref),
 	// so an edge is in phase when rpos is within 32 of 0 (either side)
-	reg  [20:0] rpos = 21'(FR_LEN - FR_NOM_I);
+	reg  [20:0] rpos = LC + 21'd1;      // FR_LEN - FR_NOM
 	// the two tests, a clock ahead (registered; the window moves by a clock)
 	reg         near_ref = 1'b0, in_win = 1'b0;
 	// `stale` (above) counts read-side frames since the core's last edge
@@ -236,19 +279,19 @@ module video_retime #(
 	// registers in, then the product, then the fold)
 	reg  [9:0]  lead_r1 = 10'd0, lead_r2 = 10'd0;
 	reg  [22:0] lead_clks = 23'd0;
-	reg  [20:0] rel_pos = FR_REL;
+	reg  [20:0] rel_pos = 21'(FN0 + LINE_CLKS / 4);
 	always @(posedge clk_r) begin
 		lead_r1   <= rel_lead;
 		lead_r2   <= lead_r1;
 		lead_clks <= lead_r2 * 13'(LINE_CLKS);
-		rel_pos   <= ({2'b00, FR_REL} >= lead_clks) ? 21'({2'b00, FR_REL} - lead_clks) : 21'({2'b00, FR_REL} + 23'(FR_LEN) - lead_clks);
+		rel_pos   <= ({2'b00, FR_REL} >= lead_clks) ? 21'({2'b00, FR_REL} - lead_clks) : 21'({2'b00, FR_REL} + {2'b00, FR_LEN} - lead_clks);
 	end
 	wire in_phase   = running && near_ref;
 	wire restart_ok = stalled && in_win;
 	always @(posedge clk_r) begin
-		fpos <= (fpos == FR_LAST) ? 21'd0 : fpos + 21'd1;
-		rpos <= (rpos == FR_LAST) ? 21'd0 : rpos + 21'd1;
-		near_ref <= (rpos < 21'd31) || (rpos >= 21'(FR_LEN - 33));
+		fpos <= (fpos >= FR_LAST) ? 21'd0 : fpos + 21'd1;
+		rpos <= (rpos >= FR_LAST) ? 21'd0 : rpos + 21'd1;
+		near_ref <= (rpos < 21'd31) || (rpos >= FR_LEN_M33);
 		in_win   <= (fpos >= WIN_A - 21'd1) && (fpos < WIN_B);
 		if (fpos == rel_pos) rel_tog <= ~rel_tog;
 		if (frame_edge && !in_phase) begin
@@ -263,11 +306,12 @@ module video_retime #(
 			hclk     <= 13'd0;
 			pix_div  <= 5'd0;
 			hcount_r <= 10'd0;
-			vcount_r <= VTOTAL - 10'd1;
+			vcount_r <= vt_m1;
+			m7       <= mode_sync[1];
+			tall_r   <= tall_sync[1];
 		end else if (running) begin
 			hclk <= line_end ? 13'd0 : hclk + 13'd1;
 			if (pix_tick) begin
-				pix_div  <= 5'd0;
 				ce_r     <= 1'b1;
 				rgb_r    <= (r_act && !blank_r) ? rgb_q : 24'd0;
 				de_r     <= r_act;
@@ -276,17 +320,27 @@ module video_retime #(
 				vb_hs_r  <= vb_hs_now;
 				hs_r     <= hs_now;
 				vs_r     <= vs_now;
-				if (hcount_r == r_ht - 10'd1) begin
-					hcount_r <= 10'd0;
-					vcount_r <= (vcount_r == VTOTAL - 10'd1) ? 10'd0 : vcount_r + 10'd1;
-				end else begin
-					hcount_r <= hcount_r + 10'd1;
+				if (hs_now & ~hs_r) vs_al_r <= vs_now;
+			end
+			// The line ends with hclk (LINE_CLKS = HTOTAL x DIV in both modes, so
+			// this is also the last pixel's tick): pixel, line and frame
+			// counters restart together, whatever hcount_r had reached.
+			if (line_end) begin
+				pix_div  <= 5'd0;
+				hcount_r <= 10'd0;
+				vcount_r <= (vcount_r >= vt_m1) ? 10'd0 : vcount_r + 10'd1;
+				if (vcount_r >= vt_m1) begin   // frame boundary: take a new geometry
+					m7     <= mode_sync[1];
+					tall_r <= tall_sync[1];
 				end
+			end else if (pix_tick) begin
+				pix_div  <= 5'd0;
+				hcount_r <= hcount_r + 10'd1;
 			end else begin
 				pix_div <= pix_div + 5'd1;
 			end
 		end else begin
-			de_r <= 1'b0; hs_r <= 1'b0; vs_r <= 1'b0; rgb_r <= 24'd0; hb_r <= 1'b1; vb_r <= 1'b1; vb_hs_r <= 1'b1;
+			de_r <= 1'b0; hs_r <= 1'b0; vs_r <= 1'b0; vs_al_r <= 1'b0; rgb_r <= 24'd0; hb_r <= 1'b1; vb_r <= 1'b1; vb_hs_r <= 1'b1;
 		end
 	end
 

@@ -20,7 +20,7 @@ gen_hiscore_mra.py and gen_cheats_mra.py, before gen_autofire_mra.py:
 """
 import glob, os, re, sys
 
-RBFS = {'NMK16_Gunnail', 'NMK16_Afega', 'NMK16_Macross2'}
+RBFS = {'NMK16_GunnailMD', 'NMK16_AfegaMD', 'NMK16_Macross2MD'}
 BLOCK = re.compile(r'[ \t]*<!-- Game id \(NMK-41\).*?</rom>\n\n?', re.S)
 
 def block(gid):

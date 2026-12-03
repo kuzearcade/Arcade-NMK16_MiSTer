@@ -108,7 +108,7 @@ endif
 $(OBJ_DIR)/V$(TOP): $(SOURCES) tb_fc_mg.cpp $(FX68K_DIR)/fx68k.sv
 	verilator --cc --exe --build -Wall -Wno-fatal -Wno-BLKANDNBLK -Wno-UNOPTFLAT --top-module $(TOP) $(EXTRA_VFLAGS) \
 		-Mdir $(OBJ_DIR) \
-		-y $(FX68K_DIR) -y $(JT12_DIR)/hdl -y $(JT12_DIR)/jt49/hdl -y $(JT6295_DIR)/hdl \
+		-y $(FX68K_DIR) -y $(JT12_DIR)/hdl -y $(JT12_DIR)/jt49/hdl -y $(JT6295_DIR)/hdl -y ../../../rtl/savestate \
 		-GROM_FILE=\"$(R)_maincpu.hex\" \
 		-GAUDIOCPU_FILE=\"$(AUDIOCPU)\" \
 		-GOKI1_ROM_FILE=\"$(OKI1)\" \

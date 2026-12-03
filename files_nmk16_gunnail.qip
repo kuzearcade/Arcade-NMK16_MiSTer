@@ -1,4 +1,7 @@
 # "Gunnail" RBF (gunnail/gunnailp) — file list. See docs/hw-bringup.md.
+# (2026-12-02) The top level (NMK16_<family>.sv) and its .sdc are named in the
+# .qsf only; the pre-rename Gunnail/Macross2/Raphero.sv/.sdc entries that
+# pointed at files which no longer exist were removed from this list.
 #
 # The jt12/jt6295 vendored cores are each ~10-40 files deep; rather than
 # enumerate every transitive dependency (jt03.v/jt6295.v are the only
@@ -12,7 +15,6 @@ set_global_assignment -name SEARCH_PATH rtl/third_party/jt6295/hdl
 set_global_assignment -name SEARCH_PATH rtl/third_party/jt51/hdl
 set_global_assignment -name SEARCH_PATH rtl/third_party/jtopl/hdl
 
-set_global_assignment -name SYSTEMVERILOG_FILE Gunnail.sv
 set_global_assignment -name VERILOG_FILE rtl/pll.v
 set_global_assignment -name VERILOG_FILE rtl/pll_video96.v
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/video_retime.sv
@@ -60,7 +62,6 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/third_party/fx68k/fx68k.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/third_party/fx68k/fx68kAlu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/third_party/fx68k/uaddrPla.sv
 
-set_global_assignment -name SDC_FILE Gunnail.sdc
 set_global_assignment -name VERILOG_FILE rtl/third_party/hiscore/hiscore.v
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/cheats.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/savestate/savestate.sv

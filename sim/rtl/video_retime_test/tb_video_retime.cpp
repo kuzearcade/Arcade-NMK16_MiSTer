@@ -43,7 +43,7 @@ int main(int argc, char **argv) {
 	int vshift_ln = (vshift <= 20) ? vshift : vshift - 41;
 
 	top.clk_w = 0; top.clk_r = 0; top.reset_w = 1; top.ce_w = 0; top.mode1 = mode7;
-	top.hcount_w = 0; top.vcount_w = 0; top.rgb_w = 0;
+	top.hcount_w = 0; top.vcount_w = 0; top.rgb_w = 0; top.vtotal = 278; top.rel_lead = 38;
 	top.eval();
 
 	// write-side raster state

@@ -89,6 +89,30 @@ def vprom_rom_block(setname, zips):
 RELEASES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "releases")
 
 BUTTONS = ("Button 1,Button 2,Button 3,Start,Coin", "Y,B,A,Start,R")
+# Per-set <buttons> overrides (2026-12-02). Same five positions as the
+# core's CONF_STR (the gamepad default map is positional), so only the
+# NAMES change -- except "-", which MiSTer's mapping wizard skips and which
+# its default list does not count (Main_MiSTer joymapping.cpp), so the
+# default list loses that position's entry. "-" marks a button the core
+# never routes to the game (manybloc's and tharrierb's input ports read
+# buttons 1-2 only). Action names: MAME's "Fire"/"Bomb" comments for the
+# Comad sets; Black Heart's from the Coin-Op Collection's blkheart .mra.
+BUTTONS_BY_SET = {
+    "airattck":  ("Fire,Bomb,Button 3,Start,Coin", "Y,B,A,Start,R"),
+    "airattcka": ("Fire,Bomb,Button 3,Start,Coin", "Y,B,A,Start,R"),
+    "ssmissin":  ("Fire,Bomb,Button 3,Start,Coin", "Y,B,A,Start,R"),
+    "blkheart":  ("Energy Fire,Flame Breath,Button 3,Start,Coin", "Y,B,A,Start,R"),
+    "blkheartj": ("Energy Fire,Flame Breath,Button 3,Start,Coin", "Y,B,A,Start,R"),
+    "manybloc":  ("Button 1,Button 2,-,Start,Coin", "Y,B,Start,R"),
+    "tharrierb": ("Button 1,Button 2,-,Start,Coin", "Y,B,Start,R"),
+}
+# Coin-Op Collection installs its own blkheart core under the plain names;
+# "[MD]" (MiSTer-devel) keeps ours from overwriting them (2026-12-03).
+FILENAME_BY_SET = {"blkheart": "Black Heart [MD].mra", "blkheartj": "Black Heart (Japan) [MD].mra"}
+# <mameversion> is the first MAME release whose romset this .mra loads
+# (2026-12-02): tharrierb's MC68705R3 was NO_DUMP until 0.271, the other
+# three sets were added in the release named.
+MAMEVER_BY_SET = {"tharrierb": "0271", "hachamfb2": "0281", "redhawkc": "0288", "puzlwrld": "0289"}
 
 # Shared coin tables (ids in bit-value order).
 COIN16_B = "5C_3C,2C_1C,3C_2C,1C_4C,4C_1C,1C_6C,2C_5C,1C_2C,4C_3C,1C_7C,3C_1C,1C_3C,3C_4C,1C_5C,2C_3C,1C_1C"
@@ -660,11 +684,15 @@ TOMAGIC = dict(id=51, year=1997, manufacturer="Hobbitron T.K.Trading Co. Ltd.", 
 # long-standing "hardware-only" diagnosis was disproven 2026-09-14 — see
 # docs/known-issues.md.
 # ---------------------------------------------------------------------------
+# Comad board DIPs (2026-12-02): value order from MAME's ssmissin/airattck
+# INPUT_PORTS -- Difficulty 0x04 is Easy and 0x08 Hard (the reverse of the
+# NMK boards' usual order), and Coinage is its own table with Free Play at 0.
+COIN8_COMAD = "Free_Play,4C_1C,1C_3C,2C_1C,1C_4C,3C_1C,1C_2C,1C_1C"
 SSMISSIN_DIPS = [
     ('0', "Flip Screen", "On,Off"), ('1', "Unused (SW1:7)", "On,Off"),
-    ('2,3', "Difficulty", "Hardest,Hard,Easy,Normal"), ('4', "Unused (SW1:4)", "On,Off"), ('5', "Unused (SW1:3)", "On,Off"),
+    ('2,3', "Difficulty", "Hardest,Easy,Hard,Normal"), ('4', "Unused (SW1:4)", "On,Off"), ('5', "Unused (SW1:3)", "On,Off"),
     ('6,7', "Lives", "1,2,4,3"), ('8', "Unused (SW2:8)", "On,Off"), ('9', "Demo Sounds", "Off,On"),
-    ('10,12', "Coin B", COIN8_FREE), ('13,15', "Coinage", "4C_1C,2C_3C,2C_1C,1C_2C,3C_1C,1C_3C,3C_2C,1C_1C")]
+    ('10,12', "Coin B", COIN8_FREE), ('13,15', "Coinage", COIN8_COMAD)]
 SSMISSIN = dict(
     id=52, year=1992, manufacturer="Comad", rot=True, switches="FF,FF", dips=SSMISSIN_DIPS,
     regions=[
@@ -681,10 +709,10 @@ SSMISSIN = dict(
 # ssmissin_map's .mirror(0x1800) -- see NMK-20.
 AIRATTCK_DIPS = [
     ('0', "Flip Screen", "On,Off"), ('1', "Unused (SW1:7)", "On,Off"),
-    ('2,3', "Difficulty", "Hardest,Hard,Easy,Normal"), ('4', "Unused (SW1:4)", "On,Off"), ('5', "Unused (SW1:3)", "On,Off"),
+    ('2,3', "Difficulty", "Hardest,Easy,Hard,Normal"), ('4', "Unused (SW1:4)", "On,Off"), ('5', "Unused (SW1:3)", "On,Off"),
     ('6,7', "Lives", "1,2,4,3"), ('8', "Unused (SW2:8)", "On,Off"), ('9', "Demo Sounds", "Off,On"),
     ('10', "Unused (SW2:6)", "On,Off"), ('11', "Unused (SW2:5)", "On,Off"), ('12', "Unused (SW2:4)", "On,Off"),
-    ('13,15', "Coinage", "4C_1C,2C_3C,2C_1C,1C_2C,3C_1C,1C_3C,3C_2C,1C_1C")]
+    ('13,15', "Coinage", COIN8_COMAD)]
 AIRATTCK = dict(
     id=52, year=1996, manufacturer="Comad", rot=True, switches="FF,FF", dips=AIRATTCK_DIPS,
     regions=[
@@ -719,14 +747,24 @@ OKI_TWIN_NOTE = ("oki1, 0x0A0000 -- init_twinactn banks from the region BASE (no
                  "ssmissin does), so the canonical [fixed][bank0..3] slots are: su12, su12, the "
                  "region's own 0x20000-0x3FFFF GAP (MAME leaves it unfilled = zeros; su13 sits "
                  "at 0x40000), then su13's two halves.")
+# (2026-12-02) Value order from MAME's twinactn/dolmen INPUT_PORTS: Twin
+# Action's Difficulty is Hardest/Normal/Hard/Easy and its Lives 5/2/4/3;
+# Dolmen's Difficulty is Hardest/Hard/Easy/Normal. Coin value 0 is MAME's
+# "Credits Don't Register", not Free Play. Free Credit (SW1:2,1) is read
+# only by Puzzle World (a 4-word table at 0x7CE: 800k/500k/1000k/1500k for
+# the inverted field, i.e. MAME's order); Dolmen and Goindol never read
+# those two switches, so they are listed there as plain Unknown switches.
+COIN8_NOCREDIT = "No Credits,1C_4C,3C_1C,1C_2C,4C_1C,1C_3C,2C_1C,1C_1C"
 TWINACTN_DIPS = [
     ('0', "Unknown (SW2:8)", "On,Off"), ('1', "Demo Sounds", "Off,On"), ('2,4', "Coin B", COIN8_FREE), ('5,7', "Coin A", COIN8_FREE),
-    ('8', "Flip Screen", "On,Off"), ('9', "Unknown (SW1:7)", "On,Off"), ('10,11', "Difficulty", "Easy,Normal,Hard,Hardest"),
-    ('12', "Unknown (SW1:4)", "On,Off"), ('13', "Unknown (SW1:3)", "On,Off"), ('14,15', "Lives", "2,3,4,5")]
+    ('8', "Flip Screen", "On,Off"), ('9', "Unknown (SW1:7)", "On,Off"), ('10,11', "Difficulty", "Hardest,Normal,Hard,Easy"),
+    ('12', "Unknown (SW1:4)", "On,Off"), ('13', "Unknown (SW1:3)", "On,Off"), ('14,15', "Lives", "5,2,4,3")]
 DOLMEN_DIPS = [
-    ('0', "Unknown (SW1:8)", "On,Off"), ('1', "Unknown (SW1:7)", "On,Off"), ('2,3', "Difficulty", "Easy,Normal,Hard,Hardest"),
-    ('4', "Unknown (SW1:4)", "On,Off"), ('5', "Unknown (SW1:3)", "On,Off"), ('6,7', "Free Credit", "1500k,1000k,800k,500k"),
-    ('8', "Unknown (SW2:8)", "On,Off"), ('9', "Demo Sounds", "Off,On"), ('10,12', "Coin B", COIN8_FREE), ('13,15', "Coin A", COIN8_FREE)]
+    ('0', "Unknown (SW1:8)", "On,Off"), ('1', "Unknown (SW1:7)", "On,Off"), ('2,3', "Difficulty", "Hardest,Hard,Easy,Normal"),
+    ('4', "Unknown (SW1:4)", "On,Off"), ('5', "Unknown (SW1:3)", "On,Off"), ('6', "Unknown (SW1:2)", "On,Off"), ('7', "Unknown (SW1:1)", "On,Off"),
+    ('8', "Unknown (SW2:8)", "On,Off"), ('9', "Demo Sounds", "Off,On"), ('10,12', "Coin B", COIN8_NOCREDIT), ('13,15', "Coin A", COIN8_NOCREDIT)]
+PUZLWRLD_DIPS = [('6,7', "Free Credit", "1500k,1000k,500k,800k") if d[0] == '6' else d
+                 for d in DOLMEN_DIPS if d[0] != '7']
 TWINACTN = dict(
     id=56, year=1995, manufacturer="Afega", rot=False, switches="FF,FF", dips=TWINACTN_DIPS,
     regions=[
@@ -755,7 +793,7 @@ DOLMENK = dict(
         ("sprites, 0x100000 (ROM_LOAD16_BYTE pair)", [pair(("afega_7.ub11", "f32554d4"), ("afega_8.ub13", "65f85cfe"))]),
         (OKI_TWIN_NOTE, [("afega_2.su12", "1a2ce1c2"), ("afega_2.su12", "1a2ce1c2"), ("fill", 0x20000), ("afega_3.su13", "d3531018")])])
 PUZLWRLD = dict(
-    id=53, year=1996, manufacturer="Afega", rot=False, switches="FF,FF", dips=DOLMEN_DIPS,
+    id=53, year=1996, manufacturer="Afega", rot=False, switches="FF,FF", dips=PUZLWRLD_DIPS,
     regions=[
         ("maincpu, 0x040000", [pair(("afega8.uj3", "be64d452"), ("afega7.uj2", "d812eca4"))]),
         ("Z80 sound program, 0x008000 (padded to the family's 0x010000 slot)", [("afega1.su6", "17e11c06"), ("fill", 0x8000)]),
@@ -895,6 +933,17 @@ GRDNSTRM_DIPS = [
     ('8', "Mirror Screen", "On,Off"), ('9', "Flip Screen", "On,Off"), ('10', "Unused (SW2:6)", "On,Off"),
     ('11,12', "Difficulty", "Hardest,Easy,Hard,Normal"), ('13,15', "Coinage", COIN_AFEGA)]
 GRDNSTRK_DIPS = [d if d[0] not in ('8', '9') else (d[0], "Flip Screen" if d[0] == '8' else "Mirror Screen", "On,Off") for d in GRDNSTRM_DIPS]
+# The horizontal Red Hawk / Guardian Storm conversions (2026-12-02): MAME
+# draws them with screen_update_redhawki/_redhawkb/_firehawk, none of which
+# reads the flip/mirror switches, and the core follows it (gunnail_core.sv
+# g_afega_dswflip), so those entries are left out of the menu rather than
+# offered with no effect. The bits keep their Off default; the OSD's own
+# Flip screen still turns the picture 180 degrees.
+def _no_flip_dips(dips):
+    return [d for d in dips if d[0] not in ('8', '9', '8,9')]
+STAGGER1H_DIPS = _no_flip_dips(STAGGER1_DIPS)
+REDHAWKBH_DIPS = _no_flip_dips(REDHAWKB_DIPS)
+GRDNSTRMH_DIPS = _no_flip_dips(GRDNSTRM_DIPS)
 POPSPOPS_DIPS = [
     ('0', "Service Mode", "On,Off"), ('1', "Demo Sounds", "Off,On"), ('2', "Unknown (tells the answers)", "On,Off"),
     ('3', "Unknown (SW:4)", "On,Off"), ('4', "Unknown (SW:5)", "On,Off"), ('5', "Unknown (SW:6)", "On,Off"), ('6', "Free Play", "On,Off"),
@@ -958,38 +1007,38 @@ REDHAWK = afega(24, 1997, "Afega (New Vision Ent. license)", True, STAGGER1_DIPS
     ("bgtile, 0x080000 (4bpp)", [("4", "d6427b8a")]),
     ("sprites, 0x100000 (ROM_LOAD16_BYTE pair)", [pair(("7", "66a8976d"), ("6", "61560164"))]),
     ("oki1, 0x040000", [("5", "e911ce33")])])
-REDHAWKI = afega(25, 1997, "Afega (Hae Dong Corp license)", False, STAGGER1_DIPS, [
+REDHAWKI = afega(25, 1997, "Afega (Hae Dong Corp license)", False, STAGGER1H_DIPS, [
     ("maincpu, 0x040000 (init_redhawki scramble)", [pair(("rhit-2.bin", "30cade0e"), ("rhit-3.bin", "37dbb3c2"))]),
     (Z80, [("1.bin", "5d8cf28e")]),
     ("bgtile, 0x080000 (4bpp)", [("rhit-4.bin", "aafb3cc4")]),
     ("sprites, 0x100000 (ROM_LOAD16_BYTE pair)", [pair(("rhit-7.bin", "bcb367c7"), ("rhit-6.bin", "7cbd5c60"))]),
     ("oki1, 0x040000", [("5", "e911ce33")])])
-REDHAWKS = afega(26, 1997, "Afega (Hae Dong Corp license)", False, STAGGER1_DIPS, [
+REDHAWKS = afega(26, 1997, "Afega (Hae Dong Corp license)", False, STAGGER1H_DIPS, [
     ("maincpu, 0x040000", [pair(("2.bin", "8b427ef8"), ("3.bin", "117e3813"))]),
     (Z80, [("1.bin", "5d8cf28e")]),
     ("bgtile, 0x080000 (4bpp)", [("4.bin", "03a8d952")]),
     ("sprites, 0x100000 (ROM_LOAD16_BYTE pair)", [pair(("7.bin", "5c5b5fa1"), ("6.bin", "aa6564e6"))]),
     ("oki1, 0x040000", [("5.bin", "e911ce33")])])
-REDHAWKSA = afega(27, 1997, "Afega (Hae Dong Corp license)", False, STAGGER1_DIPS, [
+REDHAWKSA = afega(27, 1997, "Afega (Hae Dong Corp license)", False, STAGGER1H_DIPS, [
     ("maincpu, 0x040000 (init_redhawksa scramble)", [pair(("2.bin", "0e428cbb"), ("3.bin", "e944627f"))]),
     (Z80, [("1.bin", "5d8cf28e")]),
     ("bgtile, 0x080000 (4bpp)", [("4.bin", "aafb3cc4")]),
     ("sprites, 0x100000 (ROM_LOAD16_BYTE pair)", [pair(("7.bin", "1a8c8560"), ("6.bin", "533cb5f2"))]),
     ("oki1, 0x040000", [("5.bin", "e911ce33")])])
-REDHAWKG = afega(28, 1997, "Afega", False, STAGGER1_DIPS, [
+REDHAWKG = afega(28, 1997, "Afega", False, STAGGER1H_DIPS, [
     ("maincpu, 0x040000 (init_redhawkg scramble)", [pair(("2.bin", "ccd459eb"), ("3.bin", "483802fd"))]),
     (Z80, [("1.bin", "5d8cf28e")]),
     ("bgtile, 0x080000 (4bpp)", [("4.bin", "aafb3cc4")]),
     ("sprites, 0x100000 (ROM_LOAD16_BYTE pair)", [pair(("7.bin", "a28c8454"), ("6.bin", "710c9e3c"))]),
     ("oki1, 0x040000", [("5", "e911ce33")])])
-REDHAWKB = afega(29, 1997, "bootleg (Vince)", False, REDHAWKB_DIPS, [
+REDHAWKB = afega(29, 1997, "bootleg (Vince)", False, REDHAWKBH_DIPS, [
     ("maincpu, 0x040000", [pair(("rhb-1.bin", "e733ea07"), ("rhb-2.bin", "f9fa5684"))]),
     (Z80, [("1.bin", "5d8cf28e")]),
     ("bgtile, 0x080000 (4bpp, packed_lsb)", [("rhb-5.bin", "d0eaf6f2")]),
     ("sprites, 0x100000 (two plain files, packed_lsb)", [("rhb-3.bin", "0318d68b"), ("rhb-4.bin", "ba21c1ef")]),
     ("oki1, 0x040000", [("5", "e911ce33")])], switches="00,00")
 GS_BG = ("bgtile, 0x400000 (8bpp: two 4bpp halves)", [("afega_af1-b2.uc8", "d68588c2"), ("afega_af1-b1.uc3", "f8b200a8")])
-GRDNSTRM = afega(30, 1998, "Afega (Apples Industries license)", False, GRDNSTRM_DIPS, [
+GRDNSTRM = afega(30, 1998, "Afega (Apples Industries license)", False, GRDNSTRMH_DIPS, [
     ("maincpu, 0x080000", [pair(("afega4.u112", "2244713a"), ("afega5.u107", "5815c806"))]),
     (Z80, [("afega7.u92", "5d8cf28e")]),
     ("fgtile, 0x010000", [("afega1.u4", "9e7ef086")]), GS_BG,
@@ -1020,7 +1069,7 @@ GRDNSTRMG = afega(33, 1998, "Afega", True, GRDNSTRK_DIPS, [
     ("bgtile, 0x200000 (8bpp: two 4bpp halves, four files)", [("gs10_cr5.uc15", "2c8c23e3"), ("gs4_cr7.uc19", "c3f6c908"), ("gs8_cr1.uc6", "dc0125f0"), ("gs9_cr3.uc12", "d8a0636b")]),
     ("sprites, 0x200000 (two ROM_LOAD16_BYTE pairs)", [pair(("gs7_br1.uc3", "e6794265"), ("gs8_br3.uc10", "7b42a57a")), pair(("gs9_br2.uc4", "4d2c220b"), ("gs10_br4.uc11", "1d3b57e1"))]),
     ("oki1, 0x040000", [("gs2_s2.uc18", "e911ce33")])], bg8=True)
-GRDNSTRMAU = afega(34, 1998, "Afega", False, GRDNSTRM_DIPS, [
+GRDNSTRMAU = afega(34, 1998, "Afega", False, GRDNSTRMH_DIPS, [
     ("maincpu, 0x080000 (init_grdnstrmau scramble)", [pair(("uc9_27c020.10", "548932b4"), ("uc1_27c020.9", "269e2fbc"))]),
     (Z80, [("uc14_27c512.8", "5d8cf28e")]),
     ("fgtile, 0x010000", [("uc2_27c512.9", "b38d8446")]),
@@ -1265,7 +1314,7 @@ def rbf_for_id(game_id):
     own NMK16_Afega.rbf — gunnail_core with INCLUDE_AFEGA(1)/INCLUDE_NMK(0),
     so the NMK004/protection TLCS-90 cores, the YM2203 and the Seibu/YM3812
     board are elaborated out. Every other id stays on NMK16_Gunnail.rbf."""
-    return "NMK16_Afega" if 23 <= game_id <= 43 else "NMK16_Gunnail"
+    return "NMK16_AfegaMD" if 23 <= game_id <= 43 else "NMK16_GunnailMD"   # rbf files Arcade-NMK16_<X>MD_<date>.rbf (2026-12-03)
 
 
 def mra(setname, desc, game_line, spec, parent, overrides):
@@ -1286,7 +1335,7 @@ def mra(setname, desc, game_line, spec, parent, overrides):
 <misterromdescription>
   <name>{x(desc)}</name>
   <mratimestamp>202609110000</mratimestamp>
-  <mameversion>0270</mameversion>
+  <mameversion>{MAMEVER_BY_SET.get(setname, "0270")}</mameversion>
   <setname>{setname}</setname>
   <year>{spec['year']}</year>
   <manufacturer>{x(spec['manufacturer'])}</manufacturer>
@@ -1295,6 +1344,8 @@ def mra(setname, desc, game_line, spec, parent, overrides):
 """)
     if spec["rot"]:
         out.append("\n" + ROTATION_NOTE + "  <rotation>%s</rotation>\n" % ROTATION_TEXT)
+    else:
+        out.append("  <rotation>horizontal</rotation>\n")
     out.append(f"""
   <!-- DSW1, DSW2 (defaults from the PORT_DIPNAME default values; ids in
        bit-value order, value 0 first), then the game-id byte the core
@@ -1304,7 +1355,8 @@ def mra(setname, desc, game_line, spec, parent, overrides):
     for bits, name, ids in spec["dips"]:
         out.append(f'    <dip bits="{bits}" name="{x(name)}" ids="{x(ids)}"/>\n')
     out.append("  </switches>\n\n")
-    out.append(f'  <buttons names="{BUTTONS[0]}" default="{BUTTONS[1]}"/>\n\n')
+    names, default = BUTTONS_BY_SET.get(setname, BUTTONS)
+    out.append(f'  <buttons names="{names}" default="{default}"/>\n\n')
     out.append(f'  <rom index="0" zip="{"|".join(zips)}" md5="none" address="0x30000000">\n')
     for comment, parts in spec["regions"]:
         out.append(f"    <!-- {xc(comment)} -->\n")
@@ -1432,7 +1484,12 @@ def main():
         _RESOLVE = (setname, parent)
         # exFAT/FAT (the MiSTer SD card) reject '?' and '/' in file names — the
         # bjtwinp/bjtwinpa .mra files silently failed to copy with MAME's title.
-        fname = desc.replace(" / ", " - ").replace("/", "-").replace("?", "") + ".mra"
+        fname = desc.replace(" / ", " - ").replace("/", "-").replace("?", "") + " [MD].mra"   # [MD] = MiSTer-devel (2026-12-03)
+        # Coin-Op Collection ships its own blkheart core under the same two
+        # paths (_Arcade/Black Heart.mra, _alternatives/_Black Heart/Black
+        # Heart (Japan).mra); a distinct file name keeps both launchers on a
+        # card that has both collections (2026-12-02). <name> is unchanged.
+        fname = FILENAME_BY_SET.get(setname, fname)
         path = os.path.join(RELEASES, fname)
         with open(path, "w") as f:
             f.write(mra(setname, desc, line, spec, parent, overrides))

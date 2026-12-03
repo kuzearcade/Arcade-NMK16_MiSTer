@@ -62,7 +62,7 @@ BODY = '''<misterromdescription>
   <year>1994</year>
   <manufacturer>{manufacturer}</manufacturer>
   <category>Shooter</category>
-  <rbf>NMK16_Raphero</rbf>
+  <rbf>NMK16_RapheroMD</rbf>
 
   <!-- ROT270 in nmk16.cpp. MiSTer matches this tag as TEXT, not as a
        number: mra_loader.cpp does strncasecmp(text, "vertical", 8), so the
@@ -134,7 +134,7 @@ SETS = [
 
 def main():
     for s in SETS:
-        path = os.path.join(RELEASES, s["desc"] + ".mra")
+        path = os.path.join(RELEASES, s["desc"] + " [MD].mra")   # [MD] = MiSTer-devel (2026-12-03)
         with open(path, "w") as f:
             f.write(HEADER_NOTE.format(**s) + BODY.format(vprom=vprom_rom_block(s['setname'], s['zip']), **s))
         print("wrote", path)

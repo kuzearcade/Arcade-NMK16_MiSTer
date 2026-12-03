@@ -40,10 +40,20 @@ and every one of the 97 has been loaded on a DE10-Nano through its
 `.mra`, coined up, started and captured in play (the 2026-09-17 sweep in
 `docs/hw-bringup.md`).
 
-Every core is named `NMK16_<family>` and its bitstream ships as
-`Arcade-NMK16_<family>_<date>.rbf`; the MiSTer loader prefix-matches a
-`.mra`'s `<rbf>` tag against that filename, so the four sort and read as
-one family on an SD card shared with other arcade cores.
+The project is being adopted by MiSTer-devel, and every name it installs
+carries that origin as `MD` (2026-12-03). Each core is `NMK16_<family> [MD]`
+in the OSD, its bitstream ships as `Arcade-NMK16_<family>MD_<date>.rbf`, and
+every `.mra` is `<game> [MD].mra` with `<rbf>NMK16_<family>MD</rbf>`. The
+MiSTer loader prefix-matches a `.mra`'s `<rbf>` tag against the bitstream
+name (up to the `_` before the date), so the four sort and read as one
+family, and no file can overwrite one from another collection (Coin-Op
+Collection ships its own `Black Heart.mra`). The `<name>` inside each
+`.mra` stays the plain game title. The core's OSD settings (`.CFG`) and
+savestates follow the `.mra`'s `<setname>` and carry over, but MiSTer names
+a game's saved DIP switches (`config/dips/<file>.dip`) and its NVRAM / high
+scores (`nvram/<file>.nvm`) after the `.mra` FILE name: when updating from a
+build before 2026-12-03, rename those to `<game> [MD].dip` / `.nvm` to keep
+them (`tools/md_rename_userdata.sh` does it on the MiSTer).
 
 All four fit the DE10-Nano's Cyclone V `5CSEBA6U23I7` (41,910 ALMs,
 553 M10K) with timing met, as built on 2026-10-07
@@ -159,8 +169,10 @@ verification results.
    `config/nvram/<game>.nvm`) clears a bad saved file.
    `docs/known-issues.md` NMK-24, NMK-33 and NMK-37.
 6. **Savestates**: every core has a Savestates page in the OSD (Slot
-   1-4, Save state, Load state); on a keyboard F1-F4 load slot 1-4 and
-   Alt+F1-F4 save. States go to the SD card through the MiSTer
+   1-4, Save state, Load state); on a keyboard F1, F5, F3 and F4 load
+   slots 1-4 and Alt plus the same key saves. Slot 2 is on F5, not F2,
+   because F2 is the Service Mode key on these cores. States go to the SD
+   card through the MiSTer
    savestate framework (`savestates/<core>/<game>_<slot>.ss`) and are
    reloaded on the next launch. The whole machine is saved (both CPUs,
    the MCUs, all RAM, the video registers, the FM register file); what

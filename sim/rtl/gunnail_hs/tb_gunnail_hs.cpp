@@ -205,8 +205,30 @@ int main(int argc, char **argv) {
 	uint32_t frame_at_first_pause = 0;
 	long longest_pause = 0, cur_pause = 0;
 
+	// (2026-12-03) TB_SS_REPEAT=P: from frame TB_SS_FROM on, save every P
+	// frames and log each result plus how long ss_parked / each CPU's park
+	// flag stays up after ss_resume rises (the engine's S_RELWAIT).
+	const long ss_rep = std::getenv("TB_SS_REPEAT") ? atol(std::getenv("TB_SS_REPEAT")) : 0;
+	const long ss_from = std::getenv("TB_SS_FROM") ? atol(std::getenv("TB_SS_FROM")) : 0;
+	bool rel_prev = false; uint64_t rel_t0 = 0; long rel_m68k = -1, rel_z80 = -1;
+	int rep_ok = 0, rep_fail = 0;
 	for (; clk_sys_ticks < g_run_cycles; clk_sys_ticks++) {
 		tick();
+		if (ss_rep) {
+			bool r = top.ss_resume_o;
+			if (r && !rel_prev) { rel_t0 = clk_sys_ticks; rel_m68k = -1; rel_z80 = -1; }
+			if (r && rel_m68k < 0 && !top.m68k_parked_o) rel_m68k = (long)(clk_sys_ticks - rel_t0);
+			if (r && rel_z80 < 0 && !top.z80_parked_o) rel_z80 = (long)(clk_sys_ticks - rel_t0);
+			if (!r && rel_prev) printf("tb_hs: release at frame %u: resume held %llu ticks, m68k left after %ld, z80 left after %ld\n",
+			                           frame_count, (unsigned long long)(clk_sys_ticks - rel_t0), rel_m68k, rel_z80);
+			rel_prev = r;
+			if (top.ss_done_ok || top.ss_done_fail) {
+				if (top.ss_done_ok) rep_ok++; else rep_fail++;
+				printf("tb_hs: REPEAT save at frame %u: %s code %d (ok %d fail %d)\n", frame_count, top.ss_done_ok ? "OK" : "FAILED", (int)top.ss_fail_code, rep_ok, rep_fail);
+				fflush(stdout);
+			}
+			if (ss_pending_clear) { top.ss_save = 0; ss_pending_clear = false; }
+		}
 		if (ss_pending_clear) { top.ss_save = 0; top.ss_load = 0; ss_pending_clear = false; }
 		if (top.ss_done_ok || top.ss_done_fail) {
 			printf("tb_hs: savestate %s %s at tick %llu (frame %u, %llu ticks after the request)%s%d\n",
@@ -307,6 +329,7 @@ int main(int argc, char **argv) {
 					ss_phase = 0;
 				}
 			}
+			if (ss_rep && (long)frame_count >= ss_from && ((long)frame_count - ss_from) % ss_rep == 0 && !top.ss_busy) { top.ss_save = 1; ss_pending_clear = true; }
 			if ((long)frame_count == ss_save_frame && ss_phase == 0) { top.ss_save = 1; ss_pending_clear = true; ss_phase = 1; ss_req_tick = clk_sys_ticks; printf("tb_hs: savestate SAVE requested at frame %u\n", frame_count); }
 			if ((long)frame_count == ss_load_frame && ss_phase == 0) { top.ss_load = 1; ss_pending_clear = true; ss_phase = 3; ss_req_tick = clk_sys_ticks; printf("tb_hs: savestate LOAD requested at frame %u\n", frame_count); }
 			last_frame_nonzero_px = nonzero_px;

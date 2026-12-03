@@ -118,7 +118,12 @@ module gunnail_hs_top #(
 	output        ss_done_fail,
 	output  [1:0] ss_fail_code,
 	output        ss_frozen_o,
-	output        ss_active_o
+	output        ss_active_o,
+	// (2026-12-03) release diagnostics for TB_SS_REPEAT
+	output        ss_resume_o,
+	output        ss_parked_o,
+	output        m68k_parked_o,
+	output        z80_parked_o
 );
 
 	wire        ss_freeze, ss_frozen, ss_parked, ss_resume, ss_active, ss_wr, ss_replay, ss_replay_done;
@@ -140,6 +145,10 @@ module gunnail_hs_top #(
 	end
 	assign ss_frozen_o = ss_frozen;
 	assign ss_active_o = ss_active;
+	assign ss_resume_o = ss_resume;
+	assign ss_parked_o = ss_parked;
+	assign m68k_parked_o = core_inst.m68k_parked;
+	assign z80_parked_o  = core_inst.z80_parked;
 	savestate #(.SS_WORDS(65536)) ss (
 		.clk(clk_sys), .reset(reset),
 		.save_req(ss_save), .load_req(ss_load), .slot(ss_slot), .vblank(vblank_o), .allow(1'b1),
@@ -147,6 +156,7 @@ module gunnail_hs_top #(
 		.ss_addr(ss_addr), .ss_rdata(ss_rdata), .ss_wr(ss_wr), .ss_wdata(ss_wdata),
 		.ss_replay(ss_replay), .ss_replay_done(ss_replay_done),
 		.busy(ss_busy), .done_ok(ss_done_ok), .done_fail(ss_done_fail), .fail_code(ss_fail_code), .was_load(),
+		.hold(1'b0), .done_slot(), .reset_req(),
 		.clk_ddr(clk_sys), .ddr_busy(1'b0), .rot_we(1'b0),
 		.ddr_we(ddr_we), .ddr_rd(ddr_rd), .ddr_addr(ddr_addr), .ddr_din(ddr_din), .ddr_dout(ddr_dout), .ddr_dout_ready(ddr_ready)
 	);

@@ -92,6 +92,7 @@ module crt_chain #(
 	input        [23:0] rgb_in,
 	input               hs_in,
 	input               vs_in,
+	input               vs_al_in,   // vs_in with its edges on the hsync rise: the Off path's VSync (2026-12-02)
 	input               hb_in,
 	input               vb_in,      // TRUE vertical blank (the Off path hands it on)
 	input               vb_hs_in,   // the same with its edges on the hsync start
@@ -106,6 +107,7 @@ module crt_chain #(
 	input  signed [4:0] vshift,     // OSD, -16..+15 lines
 	input         [3:0] vsize_code, // OSD list code: 0..MAX = +0..+MAX, MAX+1..2*MAX = -MAX..-1
 	input               vsize_mode, // 0 = PVM (retimer), 1 = Cabinet (photometric)
+	input         [9:0] vtotal,     // the core's lines per frame (<= VTOTAL; static per game)
 
 	output              ce_out,
 	output       [23:0] rgb_out,
@@ -252,6 +254,7 @@ module crt_chain #(
 		.hsize     (hsize_q),
 		.hoffset   (hpos_eff),
 		.voffset   (vshift_q),
+		.vtotal_in (vtotal),
 		.r_in      (vz_rgb[23:16]), .g_in(vz_rgb[15:8]), .b_in(vz_rgb[7:0]),
 		.hs_in     (vz_hs),
 		.vs_in     (vz_vs),
@@ -297,7 +300,7 @@ module crt_chain #(
 	assign ce_out  = on_q ? rd_ce     : ce_in;
 	assign rgb_out = on_q ? adj_rgb   : rgb_in;
 	assign hs_out  = on_q ? adj_hs    : hs_in;
-	assign vs_out  = on_q ? adj_vs    : vs_in;
+	assign vs_out  = on_q ? adj_vs    : vs_al_in;
 	assign hb_out  = on_q ? adj_hb    : hb_in;
 	assign vb_out  = on_q ? vb_line_b : vb_in;
 

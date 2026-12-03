@@ -29,7 +29,31 @@
 // under headless test flags) before a user-supplied correction (their
 // own interactive MAME run *did* reach a title screen) redirected the
 // investigation back to this, the original, correct hypothesis.
+// (2026-12-03) The frame's line count is an input on video_timing_v:
+// 278 on every NMK board, 274 for the vertical Guardian Storm / Hong Hu
+// Zhanji II sets (MAME's grdnstrmk config, 57 Hz) and 262 for the Power
+// Instinct bootlegs (MAME's 456 x 262 raster, ~60 Hz). The line stays
+// 64 us; the lines a shorter frame drops come off the end of vblank, so
+// every interrupt and DMA line (all < 262) is where it was.
+// video_timing keeps its old ports at 278 for the cores that never change.
 module video_timing (
+	input        clk_sys,
+	input        ce_pix,
+	input        reset,
+	input        tall240,
+	output [9:0] hcount,
+	output [9:0] vcount,
+	output       line_start,
+	output       hblank,
+	output       vblank
+);
+	video_timing_v vt (
+		.clk_sys(clk_sys), .ce_pix(ce_pix), .reset(reset), .tall240(tall240), .vtotal(10'd278),
+		.hcount(hcount), .vcount(vcount), .line_start(line_start), .hblank(hblank), .vblank(vblank)
+	);
+endmodule
+
+module video_timing_v (
 	input        clk_sys,
 	input        ce_pix,     // 8MHz pixel-clock enable
 	input        reset,
@@ -41,16 +65,16 @@ module video_timing (
 	// set_refresh_hz(56). MAME's manybloc_scanline fires off screen vpos,
 	// and vpos 0/248 line up with vcount 0/248 exactly under this window.
 	input        tall240,
+	input  [9:0] vtotal,     // lines per frame (static per game)
 
 	output reg [9:0] hcount,  // 0..511
-	output reg [9:0] vcount,  // 0..277
+	output reg [9:0] vcount,  // 0..vtotal-1
 	output           line_start, // pulse at hcount==0
 	output           hblank,
 	output           vblank
 );
 
 	localparam HTOTAL = 512;
-	localparam VTOTAL = 278;
 	localparam HACTIVE_START = 28;
 	localparam HACTIVE_END   = 412; // exclusive
 	localparam VACTIVE_START = 16;
@@ -65,7 +89,7 @@ module video_timing (
 		end else if (ce_pix) begin
 			if (hcount == HTOTAL - 1) begin
 				hcount <= 10'd0;
-				vcount <= (vcount == VTOTAL - 1) ? 10'd0 : vcount + 10'd1;
+				vcount <= (vcount >= vtotal - 10'd1) ? 10'd0 : vcount + 10'd1;
 			end else begin
 				hcount <= hcount + 10'd1;
 			end

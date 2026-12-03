@@ -348,6 +348,7 @@ module tdragon2_core #(
 	// a real top-level can derive HSync/VSync from the same counters
 	// nmk_irq.sv itself uses. Unused by every existing sim testbench.
 	output        ce_pix_o,
+	output [9:0]  vtotal_o,     // raster lines per frame (278; 262 on the Power Instinct bootlegs)
 	output [9:0]  hcount_o,
 	output [9:0]  vcount_o,
 	output        hblank_o,
@@ -697,11 +698,14 @@ module tdragon2_core #(
 	wire      oki_cen = (oki_cen_cnt == 4'd9);
 	always @(posedge clk_sys) oki_cen_cnt <= oki_cen ? 4'd0 : oki_cen_cnt + 4'd1;
 	// powerinsa's lone OKI runs at 990 kHz (pin 7 low): 990/40000 = 99/4000.
+	// MODIFIED (2026-12-02): 13-bit sum -- a 12-bit one wrapped when acc+99
+	// passed 4095, dropping that tick and restarting the count (0.855 MHz).
 	reg [11:0] oki990_acc = 12'd0;
 	reg        oki990_cen = 1'b0;
+	wire [12:0] oki990_sum = {1'b0, oki990_acc} + 13'd99;
 	always @(posedge clk_sys) begin
-		if (oki990_acc + 12'd99 >= 12'd4000) begin oki990_acc <= oki990_acc + 12'd99 - 12'd4000; oki990_cen <= 1'b1; end
-		else begin oki990_acc <= oki990_acc + 12'd99; oki990_cen <= 1'b0; end
+		if (oki990_sum >= 13'd4000) begin oki990_acc <= 12'(oki990_sum - 13'd4000); oki990_cen <= 1'b1; end
+		else begin oki990_acc <= oki990_sum[11:0]; oki990_cen <= 1'b0; end
 	end
 	wire oki0_cen = game_pi_nosnd ? oki990_cen : oki_cen;
 
@@ -2307,13 +2311,13 @@ module tdragon2_core #(
 	wire [7:0] oki0_chip_dout, oki1_chip_dout;
 	wire signed [13:0] oki0_snd, oki1_snd;
 	jt6295 oki0_chip (
-		.rst(reset), .clk(clk_sys), .cen(oki0_cen & ~oki0_stall), .ss(1'b0),
+		.rst(reset), .clk(clk_sys), .cen(oki0_cen & ~oki0_stall & ~pause), .ss(1'b0),
 		.wrn(oki0_wr_n), .din(oki0_din_latch), .dout(oki0_chip_dout),
 		.rom_addr(oki0_rom_addr_raw), .rom_data(oki0_rom_data), .rom_ok(oki0_rom_ok),
 		.sound(oki0_snd), .sample()
 	);
 	jt6295 oki1_chip (
-		.rst(reset), .clk(clk_sys), .cen(oki_cen & ~oki1_stall), .ss(1'b0),
+		.rst(reset), .clk(clk_sys), .cen(oki_cen & ~oki1_stall & ~pause), .ss(1'b0),
 		.wrn(oki1_wr_n), .din(oki1_din_latch), .dout(oki1_chip_dout),
 		.rom_addr(oki1_rom_addr_raw), .rom_data(oki1_rom_data), .rom_ok(oki1_rom_ok),
 		.sound(oki1_snd), .sample()
@@ -2355,6 +2359,9 @@ module tdragon2_core #(
 		audio_sum[15:0];
 	// Muted while paused: the FM/OKI chips keep their state, so an
 	// un-gated output would hold whatever note was sounding.
+	// (2026-12-02) The OKIs' clock enables are gated by pause as well, so a
+	// sample that was playing resumes where it stopped instead of running
+	// on, muted, to its end while the game is paused.
 	assign audio_l = pause ? 16'sd0 : audio_mix;
 	assign audio_r = pause ? 16'sd0 : audio_mix;
 	assign dbg_oki0_snd = oki0_snd;
@@ -2505,8 +2512,15 @@ module tdragon2_core #(
 	// ------------------------------------------------------------------
 	wire [9:0] vt_hcount, vt_vcount;
 	wire vt_line_start, vt_hblank, vt_vblank;
-	video_timing vtiming (
-		.clk_sys(clk_sys), .ce_pix(ce_pix), .reset(reset), .tall240(1'b0),
+	// (2026-12-03) The Power Instinct bootlegs (powerinsa/b/c) run MAME's
+	// 456 x 262 raster from a verified 14.31818 MHz crystal (~59.92 Hz)
+	// instead of the parent's 278 lines at 56.2 Hz. The 64 us line stays,
+	// so the frame is 262 lines (59.64 Hz, -0.5% against MAME); vblank
+	// still starts at line 240, which is the bootleg's IRQ4 and sprite copy.
+	wire [9:0] vtotal = game_pi_bootleg ? 10'd262 : 10'd278;
+	assign vtotal_o = vtotal;
+	video_timing_v vtiming (
+		.clk_sys(clk_sys), .ce_pix(ce_pix), .reset(reset), .tall240(1'b0), .vtotal(vtotal),
 		.hcount(vt_hcount), .vcount(vt_vcount),
 		.line_start(vt_line_start), .hblank(vt_hblank), .vblank(vt_vblank)
 	);

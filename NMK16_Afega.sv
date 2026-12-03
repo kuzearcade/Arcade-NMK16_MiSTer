@@ -62,7 +62,7 @@ assign VIDEO_ARY = (!ar) ? (video_rotated ? 12'd4 : 12'd3) : 12'd0;
 
 `include "build_id.v"
 localparam CONF_STR = {
-	"NMK16_Afega;SS3E000000:40000;",   // savestates: 4 x 256 KB slots at 0x3E000000 (rtl/savestate/)
+	"NMK16_Afega [MD];SS3E000000:40000;",   // savestates: 4 x 256 KB slots at 0x3E000000 (rtl/savestate/)
 	"-;",
 	// Aspect ratio is the scaler's business; hidden (HB, menumask bit 11)
 	// under direct video, where the picture goes out at native timing.
@@ -284,7 +284,10 @@ end
 wire hs_hold     = |hs_rst_cnt;                        // module in reset
 wire hs_core_rst = (hs_rst_cnt > 29'd236000000);       // core reset, first ~0.1 s
 
-wire reset_req = RESET | status[0] | buttons[1] | ioctl_download | ~pll_locked | hs_core_rst;
+// Savestate engine signals used ahead of its block (2026-12-02): the hiscore
+// module and the reset below need them.
+wire        ss_busy, ss_save, ss_load, ss_rst_req;
+wire reset_req = RESET | status[0] | buttons[1] | ioctl_download | ~pll_locked | hs_core_rst | ss_rst_req;
 // (NMK-40) The reset ends on video_retime's rel_tog, once a frame where its
 // read side expects the core's raster to begin: the raster then restarts in
 // phase with the sync that ran through the reset, so a CRT does not have to
@@ -499,6 +502,7 @@ sdram #(.REFRESH_CYCLES(10'd740)) sdram_inst
 // ------------------------------------------------------------------
 wire [23:0] rd_rgb;
 wire        ce_pix_core;
+wire [9:0]  vtotal_core;   // the core's raster lines per frame (static per game)
 wire [9:0]  hcount_core, vcount_core;
 wire signed [15:0] audio_l, audio_r;
 
@@ -571,7 +575,14 @@ wire hs_saving = |hs_save_sr;
 // 00/01 bytes, rewritten by the savestate info popups). The option must be
 // able to sit Off without destroying scores saved while it was On.
 wire hs_active = hs_enable & ~hs_hold;
-wire hs_osd = OSD_STATUS & ~hs_saving & hs_active;   // drop low during a Save to force the edge
+// (2026-12-02) A savestate and a hiscore transfer must not overlap: the engine
+// runs the CPUs to park them and then owns the RAM ports. ss_claim covers the
+// request clock too. While it is set, no OSD-open extraction starts (the edge
+// is deferred to the end of the operation) and hiscore.v's wait timers stand
+// still (its `paused` input), so no restore/check pause begins; the engine in
+// turn waits for a transfer already under way (`hold` below).
+wire ss_claim = ss_busy | ss_save | ss_load;
+wire hs_osd = OSD_STATUS & ~hs_saving & hs_active & ~ss_claim;   // drop low during a Save to force the edge
 assign ioctl_upload_req = hs_upload_req_raw & hs_active;
 
 
@@ -583,7 +594,7 @@ hiscore #(
 ) hi (
 	.clk(clk_sys),
 	.reset(reset | hs_hold | ~hs_enable),
-	.paused(hs_pause_raw),
+	.paused(hs_pause_raw | ss_claim),
 	.autosave(1'b1),
 	.OSD_STATUS(hs_osd),
 	.ioctl_upload(ioctl_upload),
@@ -649,9 +660,9 @@ assign hs_access = hs_pause ? 1'b1     : ch_access;
 // ---------------------------------------------------------------------------
 wire  [1:0] ss_slot;
 wire  [7:0] ss_info;
-wire        ss_save, ss_load, ss_info_req, ss_status_update;
-wire        ss_busy, ss_done_ok, ss_done_fail, ss_was_load;
-wire  [1:0] ss_fail_code;
+wire        ss_info_req, ss_status_update;
+wire        ss_done_ok, ss_done_fail, ss_was_load;
+wire  [1:0] ss_fail_code, ss_done_slot;
 wire        ss_freeze, ss_frozen, ss_parked, ss_resume, ss_active, ss_wr, ss_replay, ss_replay_done;
 wire [19:0] ss_addr;
 wire [15:0] ss_rdata, ss_wdata;
@@ -662,7 +673,7 @@ wire [63:0] eng_din;
 savestate_ui savestate_ui (
 	.clk(clk_sys), .ps2_key(ps2_key), .allow_ss(~reset),
 	.status_slot(status[41:40]), .OSD_saveload(status[43:42]),
-	.done_ok(ss_done_ok), .done_fail(ss_done_fail), .fail_code(ss_fail_code), .was_load(ss_was_load),
+	.done_ok(ss_done_ok), .done_fail(ss_done_fail), .fail_code(ss_fail_code), .was_load(ss_was_load), .done_slot(ss_done_slot),
 	.ss_save(ss_save), .ss_load(ss_load), .ss_info_req(ss_info_req), .ss_info(ss_info),
 	.statusUpdate(ss_status_update), .selected_slot(ss_slot)
 );
@@ -674,6 +685,7 @@ savestate #(.SS_WORDS(65536), .DDR_BASE(29'h07C00000), .SLOT_STRIDE(29'h00008000
 	.ss_addr(ss_addr), .ss_rdata(ss_rdata), .ss_wr(ss_wr), .ss_wdata(ss_wdata),
 	.ss_replay(ss_replay), .ss_replay_done(ss_replay_done),
 	.busy(ss_busy), .done_ok(ss_done_ok), .done_fail(ss_done_fail), .fail_code(ss_fail_code), .was_load(ss_was_load),
+	.done_slot(ss_done_slot), .reset_req(ss_rst_req), .hold(hs_pause),
 	.clk_ddr(CLK_VIDEO), .ddr_busy(DDRAM_BUSY), .rot_we(rot_we),
 	.ddr_we(eng_we), .ddr_rd(eng_rd), .ddr_addr(eng_addr), .ddr_din(eng_din),
 	.ddr_dout(DDRAM_DOUT), .ddr_dout_ready(DDRAM_DOUT_READY)
@@ -717,7 +729,7 @@ gunnail_core #(.HW_ROMS(1), .INCLUDE_AFEGA(1), .INCLUDE_NMK(0)) core
 
 	.audio_l(audio_l), .audio_r(audio_r),
 
-	.ce_pix_o(ce_pix_core), .hcount_o(hcount_core), .vcount_o(vcount_core),
+	.ce_pix_o(ce_pix_core), .vtotal_o(vtotal_core), .hcount_o(hcount_core), .vcount_o(vcount_core),
 	.hblank_o(hblank_core), .vblank_o(vblank_core), .lowres_o(lowres),
 
 	.in0_i(in0_i), .in1_i(in1_i), .dsw1_i(dsw1_i), .dsw2_i(dsw2_i),
@@ -746,9 +758,13 @@ assign AUDIO_R = audio_r;
 // ------------------------------------------------------------------
 
 wire clk_vid, pll_video_locked;
+// (2026-12-03) the core's lines per frame (static per game), into clk_vid
+// for crt_chain; video_retime synchronises its own copy
+reg  [9:0] vt_vid1 = 10'd278, vt_vid = 10'd278;
+always @(posedge clk_vid) begin vt_vid1 <= vtotal_core; vt_vid <= vt_vid1; end
 wire [23:0] retimed_rgb;
 wire [23:0] rt_rgb;
-wire        rt_ce, rt_hs, rt_vs, rt_hb, rt_vb, rt_vb_hs;
+wire        rt_ce, rt_hs, rt_vs, rt_vs_al, rt_hb, rt_vb, rt_vb_hs;
 wire vm_ce_pix, vm_hs, vm_vs, vm_hb, vm_vb;
 wire [21:0] vm_gamma_bus;
 pll_video96 pll_video
@@ -766,10 +782,10 @@ video_retime #(
 ) video_retime (
 	.clk_w(clk_sys), .reset_w(reset), .ce_w(ce_pix_core),
 	.hcount_w(hcount_core), .vcount_w(vcount_core), .rgb_w(rd_rgb),
-	.mode1(lowres), .tall240(1'b0),
+	.mode1(lowres), .tall240(1'b0), .vtotal(vtotal_core),
 	.clk_r(clk_vid),
-	.ce_r(rt_ce), .rgb_r(rt_rgb), .hs_r(rt_hs), .vs_r(rt_vs), .de_r(),
-	.hb_r(rt_hb), .vb_r(rt_vb), .vb_hs_r(rt_vb_hs), .rel_tog(vr_rel_tog), .rel_lead(10'd38)
+	.ce_r(rt_ce), .rgb_r(rt_rgb), .hs_r(rt_hs), .vs_r(rt_vs), .vs_al_r(rt_vs_al), .de_r(),
+	.hb_r(rt_hb), .vb_r(rt_vb), .vb_hs_r(rt_vb_hs), .rel_tog(vr_rel_tog), .rel_lead(vtotal_core - 10'd240)
 );
 assign CLK_VIDEO = clk_vid;
 // HQ2X / scandoubler / scanlines. fx==0 leaves the raster untouched unless
@@ -789,7 +805,13 @@ assign CLK_VIDEO = clk_vid;
 // framework's own forced_scandoubler still applies.
 wire       fb_rotating = ~((status[9:8] == 2'd0) | direct_video | ~game_vertical);
 wire [2:0] fx = direct_video ? 3'd0 : status[3:1];
-wire       scandoubler_en = ((fx != 3'd0) || forced_scandoubler) && ~fb_rotating;
+// MODIFIED (2026-12-02): MiSTer.ini's forced_scandoubler wins over the
+// rotation framebuffer. screen_rotate now takes the NATIVE stream (the
+// mixer's input, below), so the line doubler on the analog output no longer
+// changes what it writes and NMK-28's overrun cannot happen; a 31 kHz-only
+// VGA monitor keeps its 31 kHz while HDMI shows the rotated picture. The
+// OSD's own Scandoubler Fx stays off while rotating, as before.
+wire       scandoubler_en = ((fx != 3'd0) && ~fb_rotating) || forced_scandoubler;
 wire [1:0] sl = fx[2:1];
 assign VGA_SL = sl;
 
@@ -807,11 +829,11 @@ crt_chain #(
 	.VTOTAL(278), .LINE_PX(400), .VSIZE_MAX(7)
 ) crt_chain (
 	.clk(clk_vid), .ce_in(rt_ce), .rgb_in(rt_rgb),
-	.hs_in(rt_hs), .vs_in(rt_vs), .hb_in(rt_hb), .vb_in(rt_vb), .vb_hs_in(rt_vb_hs),
+	.hs_in(rt_hs), .vs_in(rt_vs), .vs_al_in(rt_vs_al), .hb_in(rt_hb), .vb_in(rt_vb), .vb_hs_in(rt_vb_hs),
 	.mode1(lowres), .enable(crt_on),
 	.hsize($signed(status[100:96])), .hpos_raw(status[85:79]),
 	.vshift($signed(status[78:74])), .vsize_code(status[107:104]),
-	.vsize_mode(status[108]),
+	.vsize_mode(status[108]), .vtotal(vt_vid),
 	.ce_out(vm_ce_pix), .rgb_out(retimed_rgb),
 	.hs_out(vm_hs), .vs_out(vm_vs), .hb_out(vm_hb), .vb_out(vm_vb)
 );
@@ -858,9 +880,12 @@ wire        rot_we;
 wire [28:0] rot_addr;
 wire [63:0] rot_din;
 wire  [7:0] rot_be;
+// Fed from the native 15 kHz stream (crt_chain's output, a passthrough while
+// rotating), not from the mixer's VGA_*, so the scandoubler can stay on.
 screen_rotate screen_rotate (
-	.CLK_VIDEO(CLK_VIDEO), .CE_PIXEL(CE_PIXEL),
-	.VGA_R(VGA_R), .VGA_G(VGA_G), .VGA_B(VGA_B), .VGA_HS(VGA_HS), .VGA_VS(VGA_VS), .VGA_DE(VGA_DE),
+	.CLK_VIDEO(CLK_VIDEO), .CE_PIXEL(vm_ce_pix),
+	.VGA_R(retimed_rgb[23:16]), .VGA_G(retimed_rgb[15:8]), .VGA_B(retimed_rgb[7:0]),
+	.VGA_HS(vm_hs), .VGA_VS(vm_vs), .VGA_DE(~(vm_hb | vm_vb)),
 	.rotate_ccw(rotate_ccw), .no_rotate(no_rotate), .flip(flip), .video_rotated(video_rotated),
 	.FB_EN(FB_EN), .FB_FORMAT(FB_FORMAT), .FB_WIDTH(FB_WIDTH), .FB_HEIGHT(FB_HEIGHT),
 	.FB_BASE(FB_BASE), .FB_STRIDE(FB_STRIDE), .FB_VBL(FB_VBL), .FB_LL(FB_LL),

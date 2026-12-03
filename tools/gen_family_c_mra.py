@@ -76,7 +76,10 @@ TDRAGON2 = dict(
         ('8,11', "Coin B", "5C_3C,2C_1C,3C_2C,1C_4C,4C_1C,1C_6C,2C_5C,1C_2C,4C_3C,1C_7C,3C_1C,1C_3C,3C_4C,1C_5C,2C_3C,1C_1C"),
         ('12,15', "Coin A", "Free_Play,2C_1C,3C_2C,1C_4C,4C_1C,1C_6C,2C_5C,1C_2C,4C_3C,1C_7C,3C_1C,1C_3C,3C_4C,1C_5C,2C_3C,1C_1C"),
     ],
-    buttons=("Button 1,Button 2,Button 3,Button 4,Start,Coin", "Y,B,A,X,Start,R"),
+    # Button 4 only reaches the game in the powerins mode (NMK16_Macross2.sv
+    # p1_btn), so it is "-": skipped by the mapping wizard and absent from
+    # the default list (2026-12-02). Shot/Bomb are the publisher's names.
+    buttons=("Shot,Bomb,Button 3,-,Start,Coin", "Y,B,A,Start,R"),
     shared=[  # (crc, name, region comment) for the parts every tdragon2 set shares
         ("b870be61", "5.bin", "audiocpu, 0x020000 @ 0x080000"),
         ("d488aafa", "1.bin", "fgtile, 0x020000 @ 0x0A0000"),
@@ -106,7 +109,8 @@ MACROSS2 = dict(
     # has four buttons): MiSTer's default gamepad mapping is positional
     # against THIS list, so a shorter one shifts Start/Coin and breaks
     # gamepad Coin (found and fixed 2026-09-10, see docs/hw-bringup.md).
-    buttons=("Button 1,Button 2,Button 3,Button 4,Start,Coin", "Y,B,A,X,Start,R"),
+    # Button 4 reaches the game only in the powerins mode: "-" (2026-12-02).
+    buttons=("Button 1,Button 2,Button 3,-,Start,Coin", "Y,B,A,Start,R"),
     shared=[
         ("b4aa8ac7", "mcrs2j.2", "audiocpu, 0x020000 @ 0x080000"),
         ("c7417410", "mcrs2j.1", "fgtile, 0x020000 @ 0x0A0000"),
@@ -357,10 +361,12 @@ def mra(setname, parent, desc, game_line, maincpu, overrides, dip_overrides=None
   <year>{p.get('year', 1993)}</year>
   <manufacturer>{p['manufacturer']}</manufacturer>
   <category>{p.get('category', 'Shooter')}</category>
-  <rbf>NMK16_Macross2</rbf>
+  <rbf>NMK16_Macross2MD</rbf>
 """)
     if p["rotation"]:
         out.append("\n" + ROTATION_NOTE + f"  <rotation>{ROTATION_TEXT}</rotation>\n")
+    else:
+        out.append("  <rotation>horizontal</rotation>\n")
     out.append(f"""
   <!-- DSW1/DSW2 defaults and the hidden game-select third byte, as the parent. -->
   <switches default="{p['switches']}">
@@ -403,7 +409,7 @@ def main():
     for entry in CLONES:
         setname, parent, desc, line, maincpu, overrides = entry[:6]
         dip_overrides = entry[6] if len(entry) > 6 else None
-        fname = desc.replace(" / ", " - ").replace("/", "-") + ".mra"
+        fname = desc.replace(" / ", " - ").replace("/", "-") + " [MD].mra"   # [MD] = MiSTer-devel (2026-12-03)
         outdir = NON_WORKING_DIR if setname in NON_WORKING else RELEASES
         os.makedirs(outdir, exist_ok=True)
         path = os.path.join(outdir, fname)

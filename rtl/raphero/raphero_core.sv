@@ -1323,13 +1323,13 @@ module raphero_core #(
 	wire [7:0] oki0_chip_dout, oki1_chip_dout;
 	wire signed [13:0] oki0_snd, oki1_snd;
 	jt6295 oki0_chip (
-		.rst(reset), .clk(clk_sys), .cen(oki_cen & ~oki0_stall), .ss(1'b0),
+		.rst(reset), .clk(clk_sys), .cen(oki_cen & ~oki0_stall & ~pause), .ss(1'b0),
 		.wrn(oki0_wr_n), .din(oki0_din_latch), .dout(oki0_chip_dout),
 		.rom_addr(oki0_rom_addr_raw), .rom_data(oki0_rom_data), .rom_ok(oki0_rom_ok),
 		.sound(oki0_snd), .sample()
 	);
 	jt6295 oki1_chip (
-		.rst(reset), .clk(clk_sys), .cen(oki_cen & ~oki1_stall), .ss(1'b0),
+		.rst(reset), .clk(clk_sys), .cen(oki_cen & ~oki1_stall & ~pause), .ss(1'b0),
 		.wrn(oki1_wr_n), .din(oki1_din_latch), .dout(oki1_chip_dout),
 		.rom_addr(oki1_rom_addr_raw), .rom_data(oki1_rom_data), .rom_ok(oki1_rom_ok),
 		.sound(oki1_snd), .sample()
@@ -1353,6 +1353,9 @@ module raphero_core #(
 		(audio_sum < -18'sd32768) ? -16'sd32768 :
 		audio_sum[15:0];
 	// Muted while paused -- see the pause port's own comment.
+	// (2026-12-02) The OKIs' clock enables are gated by pause as well, so a
+	// sample that was playing resumes where it stopped instead of running
+	// on, muted, to its end while the game is paused.
 	assign audio_l = pause ? 16'sd0 : audio_mix;
 	assign audio_r = pause ? 16'sd0 : audio_mix;
 	assign dbg_oki0_snd = oki0_snd;

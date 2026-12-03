@@ -2784,9 +2784,14 @@ The three Power Instinct bootlegs share `game_pi_bootleg`: no interrupt
 PROM — `screen_vblank_powerins_bootleg` raises IRQ4 (HOLD_LINE, i.e.
 pending until acknowledged) and performs the two-stage sprite buffer
 copy at vblank, which the core does at raster line 240 (the first line
-after the 224 visible ones; MAME's 456x262 bootleg raster runs at
-59.9 Hz where the parent's and this core's 278-line frame is 56 Hz, so
-the bootlegs run at the parent's speed here).
+after the 224 visible ones). MAME's bootleg raster is 456x262 from a
+verified 14.31818 MHz crystal, 59.92 Hz. Until 2026-12-03 the bootlegs ran
+the parent's 278-line, 56.2 Hz frame here; they now run 262 lines of the
+same 64 us line (`tdragon2_core` `vtotal`, carried to `video_retime` and
+`crt_chain`), 59.64 Hz, 0.5% under MAME. powerinsa in `sim/rtl/fc_mg`
+against MAME's frames: 488 of 492 frames occur exactly in MAME, every
+scene starts within 0-2 frames of MAME's over 490 frames (the 0.5%), where
+56.2 Hz would have drifted ~30. Not yet measured on a bootleg board.
 
 - **powerinsa** (`game_pi_nosnd`): no Z80. The 68000 drives one
   OKIM6295 at 0x10003F (990 kHz, pin 7 low) with a bank byte at
@@ -3893,7 +3898,9 @@ board.
 ## Savestates (2026-09-18)
 
 Every core has a Savestates OSD page (Slot 1-4, Save state, Load state;
-F1-F4 / Alt+F1-F4 on a keyboard) on the MiSTer savestate framework: the
+F1/F5/F3/F4 load and Alt plus the same key saves on a keyboard; slot 2
+moved from F2 to F5 because F2 is Service Mode, see NMK-32) on the MiSTer
+savestate framework: the
 CONF_STR carries `SS3E000000:40000`, so the firmware maps four 256 KB
 slots at DDR3 0x3E000000, writes a slot to `savestates/` whenever its
 control word's change counter moves, and presents the files again at the

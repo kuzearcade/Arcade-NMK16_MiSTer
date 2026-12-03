@@ -1018,6 +1018,11 @@ gate crediting.
 
 ### NMK-28 · Rotated + scandoubler cut the picture off (FIXED)
 
+**Update 2026-12-02 (NMK-46):** `screen_rotate` now takes the native stream
+ahead of the mixer, so the scandoubler no longer changes what it writes, and
+MiSTer.ini's `forced_scandoubler` is honoured while rotating (the OSD's own
+Scandoubler Fx is still ignored there). The account below is the original fix.
+
 **Reported by the user:** with HQ2X on, switching Gunnail's Orientation to
 "Vert 270" showed only part of the screen, and scanlines stopped working. Two
 separate causes.
@@ -2621,6 +2626,140 @@ this build): Stagger I band corr. 0.978 -> 0.973, Guardian Storm 0.962 ->
 the core was already louder than MAME (by 2.4-10.7 dB); the bump brings
 it 0.3-2.5 dB nearer.
 
-**Open, not from this change:** the Afega mix is 4-6 dB under MAME from
-100 Hz to 2.5 kHz on both builds (RMS 70 against 76.5), and above it in the
-top octave. Same class as NMK-44's SSG; a per-source measurement is next.
+**Closed 2026-12-03 (see NMK-46):** the Afega mix was 4-6 dB under MAME
+from 100 Hz to 2.5 kHz (RMS 70 against 76.5). Per source it was the OKI:
+fitting these recordings to MAME's isolated YM2151 and OKI renders gave
+YM -2.4..-2.8 dB and OKI -12.1..-12.4 dB, flat from 80 Hz to 12 kHz -- the
+OKI gain took jt6295's four-voice 14-bit sum as full scale where MAME's is
+one 12-bit voice (NMK-44's mistake). Fixed in `gunnail_core.sv`.
+
+### NMK-46 — External review, 2026-12-02: savestates, OKI clocks, retime, rotation, MRA data (closed, measured)
+
+An outside review of the v2026-11-14 tree. Every item was checked against the
+code, MAME or the firmware source before anything changed; all were real.
+
+**Savestates (`rtl/savestate/savestate.sv`, all four rbfs).**
+- A save rewrote the slot under a header that still said "loadable", so a
+  reset part-way through left a mixture that loaded as success. The engine
+  now writes `{size 0, counter}` before the first image word (same counter:
+  the firmware persists only a counter change) and the full header last.
+- A DDR request abandoned by a timeout (or a reset) was answered later, and
+  that answer could be taken as the next request's: an empty slot then
+  loaded with the previous slot's header. Requests now stay pending (`pend`)
+  until their acknowledge is consumed; nothing new starts before that.
+- A load that times out after writing part of the image now resets the core
+  (`reset_req`) instead of resuming a half-restored machine; a replay
+  timeout reports failure.
+- A slow exit from the park monitors after the release (`S_RELWAIT`) is NOT
+  treated that way. The first build of this round did (failure + reset), and
+  the board answered: Stagger I reset itself after 2 of 20 saves in a
+  scripted 20-cycle save/load loop (HDMI recording: "Saving the state", the
+  game back on its boot Notice screen, "Savestate failed"), both times at a
+  scene change, while all 20 loads were fine. The image and its header are
+  complete before that step; the reset threw a good save's game away. In
+  simulation (`gunnail_hs GAME=stagger1 TB_SS_REPEAT=2 TB_SS_FROM=30`, new)
+  every release took 260-290 clocks for the 68000 and under 3,100 for the
+  Z80, of the 2^22 allowed, so what holds a CPU past the timeout at a
+  scene change on the board is still unexplained. The engine is back to
+  dropping `ss_freeze` there (overlays off, CPUs back in the game), as it
+  did from 2026-09-18 on, with the operation's own result; unit test case 8
+  covers it.
+- `ss_resume` was raised for one clock on the way into `S_RELEASE`, ahead of
+  the VBlank wait (the MCU freezes act on it); it now rises only there.
+- The result message used the slot selected when it arrived, not the one
+  the operation used (`done_slot`).
+- A save could start while the hiscore module held the RAM port. On
+  Macross2/Raphero the CPU then ran (pause was masked by `ss_busy`) while its
+  writes were turned off, acknowledged and lost. The engine now waits for
+  the transfer (`hold`), and no hiscore transfer starts while a savestate
+  claims the machine (`ss_claim` gates its OSD edge and stalls its timers).
+- Unit test `sim/rtl/savestate_unit` (`make run`; `make run_old OLD=<file>`):
+  the previous engine fails 10 of its checks, this one none. The
+  `gunnail_hs`/`tdragon2_hw`/`raphero_hw` round trips still pass (below).
+
+**OKI clocks (`gunnail_core.sv`, `tdragon2_core.sv`).** The fractional
+accumulators compared a sum one bit too narrow; when it passed 1023 (4095)
+it wrapped, dropped that tick and restarted the count: mustangb/mustangb2/
+tdragonb/tdragonb3 ran their OKI at 0.652 MHz instead of 1.32, gunnailb and
+tomagic at 1.420 instead of 3, powerinsa at 0.855 instead of 0.990. Widened;
+the RTL expressions, run in Verilator, give 1.3200 / 3.0000 / 0.9900 MHz.
+
+**Pause.** The OKIs' clock enables are gated by `pause` as well, so a sample
+resumes where it stopped instead of finishing in the muted output.
+
+**Video (`rtl/video_retime.sv`, `rtl/crt_chain.sv`).**
+- The read side took `mode1` (and `tall240`) the moment it changed. The game
+  id arrives during the load, so the Gunnail/Afega retimer left its 512-px
+  line for the 384-px one part-way through a line; with `hcount_r` past 383 it
+  counted on to 1023 without stepping the line, and every later frame read
+  rows two out of place. The geometry is now taken at a frame boundary and
+  the line wrap follows the clock count, so pixel, line and frame counters
+  stay together. `sim/rtl/video_retime_test/tb_mode_switch.cpp` (numbered
+  rows, switch swept over 32 points of a line, 224 and 240 lines): previous
+  RTL 24/32 each, this one 32/32.
+- VSync changed at the start of a line, between two HSync pulses, which put an
+  extra edge into MiSTer's composite sync once a frame. `vs_al_r` moves the
+  edges onto the HSync rise (as `sys/arcade_video.v` does) and is the CRT
+  Adjust OFF path's VSync; the ON path keeps `vs_r`, which crt_vsize counts
+  lines from. Same test: every csync pulse 6144 clk_r apart.
+- With a vertical game rotated on HDMI, the rotation framebuffer forced the
+  scandoubler off even with `forced_scandoubler=1` (NMK-28's workaround).
+  `screen_rotate` now takes the native stream, so the forced scandoubler
+  stays on for the VGA output.
+
+**sys/.** Template_MiSTer afd7808 (analog audio from registers) and d6324f2
+(screen_rotate triple buffering) applied on the 3ea1134 pin; see deps.lock.
+
+**MRA data.** Comad (airattck/airattcka/ssmissin) Difficulty and Coinage,
+Twin Action Difficulty and Lives, Dolmen/Goindol/Puzzle World Difficulty and
+coin value 0 ("No Credits", not Free Play) now follow MAME's value order.
+Free Credit: Puzzle World's table at 0x7CE (800k/500k/1000k/1500k for the
+inverted field) matches MAME, so its labels were swapped; Dolmen and Goindol
+never read SW1:1-2, so those are Unknown switches there. 52 horizontal MRAs
+gained `<rotation>horizontal</rotation>`. Buttons the core never routes to the
+game are `-` (the firmware skips them and leaves them out of the default
+list): Button 4 on the nine non-Power-Instinct Macross2 sets, Button 3 on
+manybloc and tharrierb; Comad sets Fire/Bomb, Black Heart Energy Fire/Flame
+Breath, Thunder Dragon 2 family Shot/Bomb. `<mameversion>` is 0271 for
+tharrierb (its MCU was NO_DUMP in 0.270), 0281 hachamfb2, 0288 redhawkc, 0289
+puzlwrld. Arcadia (MAME's parent) is the primary .mra with both Rapid Hero
+sets under `_alternatives/_Arcadia/`. Black Heart's files are now
+`Black Heart [MD].mra` / `Black Heart (Japan) [MD].mra`: Coin-Op
+Collection ships its blkheart core under the old two paths (the only
+collision with Coin-Op or jtbin). Since 2026-12-03 every name the project
+installs carries `MD` (MiSTer-devel, which is adopting it): all 100 `.mra`
+files are `<game> [MD].mra`, the bitstreams `Arcade-NMK16_<family>MD_<date>.rbf`
+(`<rbf>NMK16_<family>MD</rbf>`), the OSD names `NMK16_<family> [MD]`.
+`<name>` is unchanged. MiSTer keys saved DIPs and NVRAM on the `.mra` file
+name, so `tools/md_rename_userdata.sh` carries them over. The flip/mirror DIPs are gone from the
+seven horizontal Afega conversions, whose video (MAME's and ours) ignores
+them; OSD Flip screen still turns those 180 degrees. Three .qip lists no
+longer name the pre-rename top-level files and SDCs.
+
+**The three items the review left for a board (2026-12-03, done from MAME
+and the existing recordings; not yet measured on the original PCBs):**
+- *Power Instinct bootlegs* (powerinsa/b/c): MAME's 456 x 262 raster from a
+  verified 14.31818 MHz crystal, 59.92 Hz. The core keeps its 64 us line and
+  runs 262 lines (59.64 Hz, -0.5%) instead of the parent's 278 (56.2 Hz);
+  vblank still starts at line 240 (IRQ4 + sprite copy). `sim/rtl/fc_mg`
+  powerinsa vs MAME's frames: 488/492 frames occur exactly in MAME, scenes
+  within 0-2 frames over 490 (56.2 Hz: ~30).
+- *Vertical Guardian Storm / Hong Hu Zhanji II* (grdnstrmv/k/j/g,
+  redfoxwp2/2a, MAME's grdnstrmk config, `set_refresh_hz(57)`): 274 lines,
+  57.03 Hz. All interrupt/DMA lines (16, 68, 196, 240, 242) are unchanged.
+  gunnail_hs grdnstrmk vs MAME at 57 Hz: 818/827 frames occur in MAME, 753
+  at one constant offset through 14.5 s.
+- The line count (`vtotal`, 278/274/262) now runs through `video_timing_v`,
+  `video_retime` (frame length, phase window, release point and VSync, which
+  keeps a 27-line back porch and gives up front porch) and `crt_chain` /
+  `crt_adjust` (negative V-Shift tap; deps.lock). `tb_mode_switch` 32/32 at
+  all three lengths with exact frame periods and 6144-clk csync; the
+  crt_chain suite 20/20, Off and On at all three lengths. Board: both run.
+- *Afega mix* (NMK-45): YM2151 0.15 x (L+R), OKI x 11.25 (0.70) and x 16 for
+  firehawk/spec2k (1.0). Board, Stagger I, 182 s against MAME's sources: YM
+  -1.1 dB, OKI -2.6 dB (were -2.8 / -12.1), RMS 76.0 against 76.5.
+- *The same OKI scale on two more boards*: gunnailb's OKI (0.80) beside
+  gunnail's YM2203 path, now x 12 (was 12.8 dB low against the FM; sim vs
+  MAME: FM -1.9, OKI -1.0 dB), and the Comad boards (ssmissin, airattck,
+  twinactn, dolmen, puzlwrld; one OKI at 1.0), now x 16 (were 15.3 dB quiet;
+  twinactn sim vs MAME +0.03 dB).

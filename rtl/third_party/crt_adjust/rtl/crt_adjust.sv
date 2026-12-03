@@ -119,6 +119,11 @@ module crt_adjust #(
                                      //   stays native (>0 right, <0 left). See HPOS_MODE.
     input  signed [5:0] voffset,     // V-Shift: sposta il VSync di N righe (signed).
                                      // >0 = giu`, <0 = su. Verticale non desincronizza.
+    // MODIFIED (Arcade-NMK16_MiSTer, 2026-12-03): the frame's line count at
+    // run time (<= VTOTAL, which still sizes the shift register). A negative
+    // V-Shift delays VSync by a frame less N lines, so it needs the frame
+    // the core is running, not the largest one.
+    input        [9:0] vtotal_in,
 
     input        [7:0] r_in,
     input        [7:0] g_in,
@@ -333,7 +338,7 @@ module crt_adjust #(
     //  il CRT ha ampia tolleranza -> nessun desync. hs_rise_in = fine riga.
     // ------------------------------------------------------------------
     wire signed [8:0] vshift_tap = voffset[5]
-        ? (9'(VTOTAL) + {{3{voffset[5]}}, voffset})   // negativo -> VTOTAL - |N|
+        ? (vtotal_in[8:0] + {{3{voffset[5]}}, voffset})   // negativo -> vtotal - |N| (MODIFIED, was 9'(VTOTAL))
         : {3'd0, voffset};                            // positivo -> N
     reg [VTOTAL-1:0] vsync_line_shreg;
     initial vsync_line_shreg = 0;

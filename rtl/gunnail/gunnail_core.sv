@@ -314,6 +314,7 @@ module gunnail_core #(
 	output signed [15:0] audio_r,
 
 	output        ce_pix_o,
+	output [9:0]  vtotal_o,     // raster lines per frame (278; 274 on the 57 Hz Afega sets)
 	output [9:0]  hcount_o,
 	output [9:0]  vcount_o,
 	output        hblank_o,
@@ -748,12 +749,18 @@ module gunnail_core #(
 	// Family E boards' slower chips fit: 1.32 MHz (mustangb/tdragonb,
 	// 33/1000), 1 MHz (acrobatmbl/hachamfb2/strahljbl), 3 MHz (gunnailb/
 	// tomagic), all pin 7 low.
-	reg  [9:0] oki_cen_acc = 10'd0;
-	reg        oki_cen = 1'b0;
-	wire [6:0] oki_cen_inc = (g_mustangb | g_tdragonb) ? 7'd33 : (g_acrobatmbl | g_hachamfb2 | g_strahljbl) ? 7'd25 : g_m2snd ? 7'd75 : 7'd100;
+	// MODIFIED (2026-12-02): the sum is 11 bits. With a 10-bit sum, acc+inc
+	// above 1023 wrapped to a small value, so that step produced no tick and
+	// restarted the count: 33/1000 gave 0.652 MHz instead of 1.32 MHz and
+	// 75/1000 1.420 MHz instead of 3 MHz (100 and 25 never cross 1023, so
+	// the 4 MHz and 1 MHz boards were exact).
+	reg  [9:0]  oki_cen_acc = 10'd0;
+	reg         oki_cen = 1'b0;
+	wire [6:0]  oki_cen_inc = (g_mustangb | g_tdragonb) ? 7'd33 : (g_acrobatmbl | g_hachamfb2 | g_strahljbl) ? 7'd25 : g_m2snd ? 7'd75 : 7'd100;
+	wire [10:0] oki_cen_sum = {1'b0, oki_cen_acc} + {4'd0, oki_cen_inc};
 	always @(posedge clk_sys) begin
-		if (oki_cen_acc + {3'd0, oki_cen_inc} >= 10'd1000) begin oki_cen_acc <= oki_cen_acc + {3'd0, oki_cen_inc} - 10'd1000; oki_cen <= 1'b1; end
-		else begin oki_cen_acc <= oki_cen_acc + {3'd0, oki_cen_inc}; oki_cen <= 1'b0; end
+		if (oki_cen_sum >= 11'd1000) begin oki_cen_acc <= 10'(oki_cen_sum - 11'd1000); oki_cen <= 1'b1; end
+		else begin oki_cen_acc <= oki_cen_sum[9:0]; oki_cen <= 1'b0; end
 	end
 	// Afega: XTAL(4 MHz)/4 = 1 MHz with pin 7 HIGH (/132) — every fourth 4 MHz pulse.
 	reg [1:0] oki_div4 = 2'd0;
@@ -2668,13 +2675,13 @@ module gunnail_core #(
 
 	wire signed [13:0] oki1_snd, oki2_snd;
 	jt6295 oki1_chip (
-		.rst(reset), .clk(clk_sys), .cen(oki_cen_chip & ~oki1_stall), .ss(g_afega | g_comad),
+		.rst(reset), .clk(clk_sys), .cen(oki_cen_chip & ~oki1_stall & ~pause), .ss(g_afega | g_comad),
 		.wrn(oki0_wr_n), .din(oki0_din_latch), .dout(oki1_chip_dout),
 		.rom_addr(oki1_rom_addr), .rom_data(oki1_rom_data), .rom_ok(oki1_rom_ok),
 		.sound(oki1_snd), .sample()
 	);
 	jt6295 oki2_chip (
-		.rst(reset), .clk(clk_sys), .cen(oki_cen_chip & ~oki2_stall), .ss(g_afega | g_comad),
+		.rst(reset), .clk(clk_sys), .cen(oki_cen_chip & ~oki2_stall & ~pause), .ss(g_afega | g_comad),
 		.wrn(oki1_wr_n), .din(oki1_din_latch), .dout(oki2_chip_dout),
 		.rom_addr(oki2_rom_addr), .rom_data(oki2_rom_data), .rom_ok(oki2_rom_ok),
 		.sound(oki2_snd), .sample()
@@ -2687,12 +2694,37 @@ module gunnail_core #(
 	wire signed [17:0] oki0_g   = oki0_ext + (oki0_ext >>> 1); // x 3/2 (was 3/8 -- measured 8-13dB quiet vs MAME's real OKI:FM balance)
 	wire signed [17:0] oki1_g   = oki1_ext + (oki1_ext >>> 1);
 	// Afega routes: YM2151 0.15, its OKI 0.70 (stagger1); firehawk's two OKIs
-	// 1.0 each, no FM. jt51's left/right averaged; the OKI's 14-bit
-	// `sound` x 2.75 (~0.7 of the 16-bit scale MAME's stream has).
+	// 1.0 each, no FM.
+	// (2026-12-03, NMK-45's open item) Both YM2151 outputs go to MAME's mono
+	// speaker, so the FM term is 0.15 x (L+R) in jt51's 16-bit units, which
+	// match ymfm's (NMK-45). The OKI term was 2.75 x `sound`, taking the
+	// 14-bit four-voice sum as full scale; MAME's full scale is ONE voice
+	// (okim6295.cpp: the 12-bit signal / 2048), and jt6295 keeps each voice at
+	// 12 bits, so route r is r x 16. Old: FM -1.6 dB, OKI -12.2 dB. Fitting the
+	// October board recordings to MAME's isolated sources gave FM -2.4..-2.8,
+	// OKI -12.1..-12.4 dB (a ~1 dB capture loss in common), the same in
+	// every band from 80 Hz to 12 kHz -- NMK-44's x3/8 mistake again.
+	// Now: FM (L+R) x 0.1484 (1/8 + 1/64 + 1/128, -0.09 dB), OKI x 11.25
+	// for 0.70 (+0.04 dB) and x 16 for firehawk/spec2k's 1.0. MAME clips these
+	// mixes <0.1% of the time (attract), so the saturation below does too.
 	wire signed [16:0] ym51_sum  = {ym51_l[15], ym51_l} + {ym51_r[15], ym51_r};
-	wire signed [17:0] ym51_g    = {{4{ym51_sum[16]}}, ym51_sum[16:3]};             // (l+r)/2 x 1/8
-	wire signed [17:0] oki0_ga   = (oki0_ext <<< 1) + (oki0_ext >>> 1) + (oki0_ext >>> 2);
-	wire signed [17:0] oki1_ga   = (oki1_ext <<< 1) + (oki1_ext >>> 1) + (oki1_ext >>> 2);
+	wire signed [19:0] ym51_sx   = {{3{ym51_sum[16]}}, ym51_sum};
+	wire signed [19:0] ym51_g    = (ym51_sx >>> 3) + (ym51_sx >>> 6) + (ym51_sx >>> 7);   // (l+r) x 0.1484
+	wire signed [19:0] oki0_x    = {{6{oki1_snd[13]}}, oki1_snd};
+	wire signed [19:0] oki1_x    = {{6{oki2_snd[13]}}, oki2_snd};
+	wire signed [19:0] oki0_ga   = g_fh_snd ? (oki0_x <<< 4) : ((oki0_x <<< 3) + (oki0_x <<< 1) + oki0_x + (oki0_x >>> 2)); // x16 / x11.25
+	wire signed [19:0] oki1_ga   = oki1_x <<< 4;   // only firehawk/spec2k have a second OKI here
+	wire signed [19:0] afega_sum = ym51_g + oki0_ga + oki1_ga;
+	// (2026-12-03) gunnailb and the Comad boards had the same x 2.75 OKI
+	// gain. gunnailb's OKI (route 0.80) sits beside gunnail's YM2203 path,
+	// whose OKI 0.10 = x 3/2 was board-measured against MAME (NMK-44's fix):
+	// 15 per route unit, so 0.80 -> x 12 (was -12.8 dB against the FM). The
+	// Comad boards (ssmissin, airattck, twinactn, dolmen, puzlwrld) have one
+	// OKI at 1.0 and nothing else: x 16, MAME's own level, where x 2.75 left
+	// them 15.3 dB quiet. MAME's attract never clips on these (ssmissin peak
+	// 21696, twinactn 10223).
+	wire signed [19:0] oki0_g12  = (oki0_x <<< 3) + (oki0_x <<< 2);   // x12
+	wire signed [19:0] oki0_g16  = oki0_x <<< 4;                      // x16
 	// Family E: YM3812 1.0 + OKI 0.40 (Seibu boards: opl + OKI x 3/2);
 	// gunnailb: YM2203 (gunnail's routes) + OKI 0.80 (x 2.75); tomagic:
 	// YM3812 0.50 + OKI 0.50 (opl/2 + OKI x 2).
@@ -2708,17 +2740,23 @@ module gunnail_core #(
 	// 16382 full scale = 255 x 26.8 FM units -> x27.
 	wire signed [17:0] ym_psg_ext = {8'd0, ym_psg};
 	wire signed [17:0] ym03_ext  = {{2{ym_fm[15]}}, ym_fm} + (ym_psg_ext <<< 5) - (ym_psg_ext <<< 2) - ym_psg_ext;
-	wire signed [17:0] audio_sum = g_afega ? (ym51_g + oki0_ga + oki1_ga) :
-	                               g_seibu ? (opl_ext + oki0_gs) :
+	wire signed [17:0] other_sum = g_seibu ? (opl_ext + oki0_gs) :
 	                               g_tomagic ? (opl_half + oki0_g2) :
-	                               g_gunnailb ? (ym03_ext + oki0_ga) :
-	                               g_comad ? oki0_ga : // no FM chip on this board at all: the single OKI alone, at its own 1.0 MAME route
 	                               (ym03_ext + oki0_g + oki1_g);
+	wire signed [19:0] other_sx  = {{2{other_sum[17]}}, other_sum};
+	wire signed [19:0] ym03_sx   = {{2{ym03_ext[17]}}, ym03_ext};
+	wire signed [19:0] audio_sum = g_afega    ? afega_sum :
+	                               g_gunnailb ? (ym03_sx + oki0_g12) :
+	                               g_comad    ? oki0_g16 :   // no FM chip on this board at all: the single OKI alone, at its own 1.0 MAME route
+	                               other_sx;
 	wire signed [15:0] audio_mix =
-		(audio_sum > 18'sd32767)  ? 16'sd32767  :
-		(audio_sum < -18'sd32768) ? -16'sd32768 :
+		(audio_sum > 20'sd32767)  ? 16'sd32767  :
+		(audio_sum < -20'sd32768) ? -16'sd32768 :
 		audio_sum[15:0];
 	// Muted while paused -- see the pause port's own comment.
+	// (2026-12-02) The OKIs' clock enables are gated by pause as well, so a
+	// sample that was playing resumes where it stopped instead of running
+	// on, muted, to its end while the game is paused.
 	assign audio_l = pause ? 16'sd0 : audio_mix;
 	assign audio_r = pause ? 16'sd0 : audio_mix;
 	assign dbg_oki0_snd = oki1_snd;
@@ -3625,8 +3663,18 @@ module gunnail_core #(
 	// for strahl (irq_hacky). Both run; the selected one's outputs count.
 	// ------------------------------------------------------------------
 	wire vt_line_start, vt_hblank, vt_vblank;
-	video_timing vtiming (
-		.clk_sys(clk_sys), .ce_pix(ce_pix), .reset(reset), .tall240(g_manybloc),
+	// (2026-12-03) The vertical Guardian Storm / Hong Hu Zhanji II boards
+	// (MAME's grdnstrmk config: grdnstrmv/k/j/g, redfoxwp2/2a) run at 57 Hz,
+	// "side by side with PCB" (set_refresh_hz(57) on the 56 Hz lowres
+	// raster). Here the 64 us line stays and the frame is 274 lines
+	// (57.03 Hz): the four lines come off the end of vblank, after every
+	// interrupt and DMA line. Not yet measured on a board.
+	wire g_57hz = (game_sel == G_GRDNSTRMK) || (game_sel == G_GRDNSTRMJ) || (game_sel == G_GRDNSTRMG) ||
+	              (game_sel == G_REDFOXWP2) || (game_sel == G_REDFOXWP2A);
+	wire [9:0] vtotal = g_57hz ? 10'd274 : 10'd278;
+	assign vtotal_o = vtotal;
+	video_timing_v vtiming (
+		.clk_sys(clk_sys), .ce_pix(ce_pix), .reset(reset), .tall240(g_manybloc), .vtotal(vtotal),
 		.hcount(vt_hcount), .vcount(vt_vcount),
 		.line_start(vt_line_start), .hblank(vt_hblank), .vblank(vt_vblank)
 	);
