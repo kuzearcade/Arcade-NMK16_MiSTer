@@ -2731,7 +2731,12 @@ installs carries `MD` (MiSTer-devel, which is adopting it): all 100 `.mra`
 files are `<game> [MD].mra`, the bitstreams `Arcade-NMK16_<family>MD_<date>.rbf`
 (`<rbf>NMK16_<family>MD</rbf>`), the OSD names `NMK16_<family> [MD]`.
 `<name>` is unchanged. MiSTer keys saved DIPs and NVRAM on the `.mra` file
-name, so `tools/md_rename_userdata.sh` carries them over. The flip/mirror DIPs are gone from the
+name, so `tools/md_rename_userdata.sh` carries them over. S.S. Mission's Coin B selector (SW2:6-4,
+eight prices) is gone too (2026-12-03, a follow-up from the same reviewer):
+MAME keeps that field under `#if 0` ("initialised but not read back") and
+lists the three switches as Unused, as on Air Attack; in MAME, 000 and 111
+there give pixel-identical screens after a coin in each slot. The two
+boards now share one DIP list in the generator. The flip/mirror DIPs are gone from the
 seven horizontal Afega conversions, whose video (MAME's and ours) ignores
 them; OSD Flip screen still turns those 180 degrees. Three .qip lists no
 longer name the pre-rename top-level files and SDCs.

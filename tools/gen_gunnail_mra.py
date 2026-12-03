@@ -688,11 +688,17 @@ TOMAGIC = dict(id=51, year=1997, manufacturer="Hobbitron T.K.Trading Co. Ltd.", 
 # INPUT_PORTS -- Difficulty 0x04 is Easy and 0x08 Hard (the reverse of the
 # NMK boards' usual order), and Coinage is its own table with Free Play at 0.
 COIN8_COMAD = "Free_Play,4C_1C,1C_3C,2C_1C,1C_4C,3C_1C,1C_2C,1C_1C"
-SSMISSIN_DIPS = [
+# SW2:6/5/4 are three Unused switches on ssmissin as on airattck (2026-12-03):
+# MAME's Coin B field for them is under #if 0, "initialised but not read
+# back". Checked in MAME: 000 and 111 there give pixel-identical screens
+# after a coin in each slot.
+COMAD_DIPS = [
     ('0', "Flip Screen", "On,Off"), ('1', "Unused (SW1:7)", "On,Off"),
     ('2,3', "Difficulty", "Hardest,Easy,Hard,Normal"), ('4', "Unused (SW1:4)", "On,Off"), ('5', "Unused (SW1:3)", "On,Off"),
     ('6,7', "Lives", "1,2,4,3"), ('8', "Unused (SW2:8)", "On,Off"), ('9', "Demo Sounds", "Off,On"),
-    ('10,12', "Coin B", COIN8_FREE), ('13,15', "Coinage", COIN8_COMAD)]
+    ('10', "Unused (SW2:6)", "On,Off"), ('11', "Unused (SW2:5)", "On,Off"), ('12', "Unused (SW2:4)", "On,Off"),
+    ('13,15', "Coinage", COIN8_COMAD)]
+SSMISSIN_DIPS = COMAD_DIPS
 SSMISSIN = dict(
     id=52, year=1992, manufacturer="Comad", rot=True, switches="FF,FF", dips=SSMISSIN_DIPS,
     regions=[
@@ -703,16 +709,9 @@ SSMISSIN = dict(
         ("sprites, 0x100000 (ROM_LOAD16_BYTE pair)", [pair(("ssm19.33", "b1943657"), ("ssm20.34", "a0c16c4d"))]),
         ("oki1, 0x0A0000 (fixed 0x20000 = ssm13.190, banked = ssm12.189's own 4 quarters)", [("ssm13.190", "618f66f0"), ("ssm12.189", "e8219c83")])])
 # Air Attack: ssmissin's board and game id 52 (same map, same
-# decode_ssmissin, same V-PROM). Its own INPUT_PORTS (SW2:6/5/4 are three
-# separate Unused switches where ssmissin has a Coin B field) and its own
-# ROMs. Unlike ssmissin it writes the TX layer EXCLUSIVELY through
+# decode_ssmissin, same V-PROM), the same switches, and its own ROMs. Unlike ssmissin it writes the TX layer EXCLUSIVELY through
 # ssmissin_map's .mirror(0x1800) -- see NMK-20.
-AIRATTCK_DIPS = [
-    ('0', "Flip Screen", "On,Off"), ('1', "Unused (SW1:7)", "On,Off"),
-    ('2,3', "Difficulty", "Hardest,Easy,Hard,Normal"), ('4', "Unused (SW1:4)", "On,Off"), ('5', "Unused (SW1:3)", "On,Off"),
-    ('6,7', "Lives", "1,2,4,3"), ('8', "Unused (SW2:8)", "On,Off"), ('9', "Demo Sounds", "Off,On"),
-    ('10', "Unused (SW2:6)", "On,Off"), ('11', "Unused (SW2:5)", "On,Off"), ('12', "Unused (SW2:4)", "On,Off"),
-    ('13,15', "Coinage", COIN8_COMAD)]
+AIRATTCK_DIPS = COMAD_DIPS
 AIRATTCK = dict(
     id=52, year=1996, manufacturer="Comad", rot=True, switches="FF,FF", dips=AIRATTCK_DIPS,
     regions=[
